@@ -76,19 +76,25 @@ export async function loadExpenses(db: SupabaseClient, r: Range): Promise<Expens
   return (data ?? []).map((e) => ({ ...e, amount: Number(e.amount) }));
 }
 
-export const CHANNELS = { web: "Website", whatsapp: "WhatsApp", phone: "Phone", walkin: "Walk-in" } as const;
+export const CHANNELS = { web: "Website", whatsapp: "WhatsApp", phone: "Phone", walkin: "Walk-in", foodpanda: "foodpanda" } as const;
 export const channelOf = (o: Order) => (o.source ?? "web") as keyof typeof CHANNELS;
-export const isCard = (o: Order) => o.payment_status === "paid";
+export const isFoodpanda = (o: Order) => o.source === "foodpanda";
+/** paid online by card (foodpanda orders are paid to foodpanda, not by card to us) */
+export const isCard = (o: Order) => o.payment_status === "paid" && !isFoodpanda(o);
+export const payOf = (o: Order) => (isFoodpanda(o) ? "foodpanda" : isCard(o) ? "card" : "cash");
+export const PAY_LABEL: Record<string, string> = { cash: "Cash", card: "Card", foodpanda: "foodpanda" };
 export const isCancelled = (o: Order) => o.status === "rejected";
 
 const sum = <T>(xs: T[], f: (x: T) => number) => roundMoney(xs.reduce((s, x) => s + f(x), 0), 3);
 
 /** Everything the Overview shows, from one list of orders. */
-export function analyse(orders: Order[], expenses: Expense[], r: Range, tz: string, h: number, costs: Record<string, number | null>) {
+export function analyse(orders: Order[], expenses: Expense[], r: Range, tz: string, h: number, costs: Record<string, number | null>, fpCommission = 0) {
   const sold = orders.filter((o) => !isCancelled(o));
   const cancelled = orders.filter(isCancelled);
   const net = sum(sold, (o) => o.total);
   const card = sum(sold.filter(isCard), (o) => o.total);
+  const foodpanda = sum(sold.filter(isFoodpanda), (o) => o.total);
+  const commission = roundMoney((foodpanda * fpCommission) / 100, 3);
   const spent = sum(expenses, (e) => e.amount);
 
   // by business day
@@ -134,9 +140,11 @@ export function analyse(orders: Order[], expenses: Expense[], r: Range, tz: stri
       fees: sum(sold, (o) => o.delivery_fee),
       discounts: sum(sold, (o) => o.discount || 0),
       card,
-      cash: roundMoney(net - card, 3),
+      foodpanda,
+      commission,
+      cash: roundMoney(net - card - foodpanda, 3),
       expenses: spent,
-      profit: roundMoney(net - spent, 3),
+      profit: roundMoney(net - spent - commission, 3),
       cancelled: cancelled.length,
       cancelledAmount: sum(cancelled, (o) => o.total),
     },
@@ -144,7 +152,7 @@ export function analyse(orders: Order[], expenses: Expense[], r: Range, tz: stri
     heat,
     channels: group((o) => channelOf(o)),
     types: group((o) => o.order_type),
-    payments: group((o) => (isCard(o) ? "card" : "cash")),
+    payments: group((o) => payOf(o)),
     zones: group((o) => (o.order_type === "delivery" ? o.zone_name || "No area" : "Pickup")),
     staff: group((o) => o.created_by_name || (channelOf(o) === "web" ? "Website" : "—")),
     customers: {
@@ -167,7 +175,8 @@ export function closingFor(orders: Order[], expenses: Expense[]) {
   const discounts = sum(sold, (o) => o.discount || 0);
   const net = sum(sold, (o) => o.total);
   const card = sum(sold.filter(isCard), (o) => o.total);
-  const cash = roundMoney(net - card, 3);
+  const foodpanda = sum(sold.filter(isFoodpanda), (o) => o.total);
+  const cash = roundMoney(net - card - foodpanda, 3);
   const cashExpenses = sum(expenses.filter((e) => e.paid_with === "cash"), (e) => e.amount);
   const by = <K extends string>(f: (o: Order) => K) =>
     sold.reduce<Record<string, number>>((m, o) => ((m[f(o)] = (m[f(o)] ?? 0) + 1), m), {});
@@ -178,6 +187,7 @@ export function closingFor(orders: Order[], expenses: Expense[]) {
     net,
     fees: sum(sold, (o) => o.delivery_fee),
     card,
+    foodpanda,
     cash,
     cashExpenses,
     otherExpenses: roundMoney(sum(expenses, (e) => e.amount) - cashExpenses, 3),
@@ -211,6 +221,6 @@ export function matches(o: Order, q: string) {
   const digits = s.replace(/\D/g, "");
   if (/^\d+$/.test(s) && String(o.order_no) === s) return true;
   if (digits.length >= 4 && o.customer_phone.replace(/\D/g, "").includes(digits.replace(/^0/, ""))) return true;
-  const hay = [o.customer_name, o.zone_name, o.address, o.created_by_name, o.promo_code, ...(o.order_items ?? []).map((i) => i.name)].join(" ").toLowerCase();
+  const hay = [o.customer_name, o.zone_name, o.address, o.created_by_name, o.promo_code, o.external_ref, ...(o.order_items ?? []).map((i) => i.name)].join(" ").toLowerCase();
   return hay.includes(s);
 }

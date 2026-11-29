@@ -24,6 +24,8 @@ export type SalesData = {
   expenses: Expense[];
   prevExpenses: Expense[];
   costs: Record<string, number | null>;
+  /** foodpanda commission % (Settings → Payments) */
+  fpCommission: number;
   compare: boolean;
   loading: boolean;
   error: string;
@@ -38,7 +40,7 @@ export default function SalesDashboard() {
   const [preset, setPreset] = useState<PresetKey | "custom">("today");
   const [range, setRange] = useState<Range | null>(null);
   const [compare, setCompare] = useState(true);
-  const [data, setData] = useState<Omit<SalesData, "compare">>({
+  const [data, setData] = useState<Omit<SalesData, "compare" | "fpCommission">>({
     range: { from: "", to: "" }, prevRange: { from: "", to: "" }, orders: [], prevOrders: [], expenses: [], prevExpenses: [], costs: {}, loading: true, error: "",
   });
   const [reload, setReload] = useState(0);
@@ -64,6 +66,10 @@ export default function SalesDashboard() {
   }, [ready, range, tz, dayEnd]);
 
   const [costs, setCosts] = useState<Record<string, number | null>>({});
+  const [fpCommission, setFpCommission] = useState(0);
+  useEffect(() => {
+    db.from("settings").select("*").eq("id", 1).single().then(({ data }) => setFpCommission(Number(data?.foodpanda_commission) || 0));
+  }, [db]);
   useEffect(() => {
     db.from("menu_items").select("id, cost").then(({ data }) =>
       setCosts(Object.fromEntries((data ?? []).map((m) => [m.id, m.cost == null ? null : Number(m.cost)]))),
@@ -92,7 +98,7 @@ export default function SalesDashboard() {
   const setFrom = (v: string) => v && range && (setPreset("custom"), setRange({ from: v, to: v > range.to ? v : range.to }));
   const setTo = (v: string) => v && range && (setPreset("custom"), setRange({ from: v < range.from ? v : range.from, to: v }));
 
-  const sales: SalesData = { ...data, costs, compare };
+  const sales: SalesData = { ...data, costs, fpCommission, compare };
 
   return (
     <div className="space-y-4">
@@ -144,7 +150,7 @@ export default function SalesDashboard() {
 
       {tab === "overview" && ready && data.range.from && <Overview shop={shop} s={sales} />}
       {tab !== "closing" && !data.range.from && <p className="text-muted">Loading…</p>}
-      {tab === "closing" && ready && <Closing shop={shop} onSaved={() => setReload((n) => n + 1)} />}
+      {tab === "closing" && ready && <Closing shop={shop} fpCommission={fpCommission} onSaved={() => setReload((n) => n + 1)} />}
       {tab === "orders" && ready && data.range.from && <OrdersSearch shop={shop} s={sales} />}
     </div>
   );

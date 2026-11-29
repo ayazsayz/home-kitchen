@@ -14,7 +14,7 @@ const dayLong = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en
 const noTable = (e: { code?: string; message?: string } | null) => !!e && (e.code === "42P01" || e.code === "PGRST205" || /day_closings/.test(e.message ?? ""));
 
 /** End-of-day report for one business day + cash count ("close the day") + past closings. */
-export default function Closing({ shop, onSaved }: { shop: Shop; onSaved?: () => void }) {
+export default function Closing({ shop, onSaved, fpCommission = 0 }: { shop: Shop; onSaved?: () => void; fpCommission?: number }) {
   const db = useMemo(() => supabaseBrowser(), []);
   const { cur, tz, dayEnd } = shop;
   const today = bizToday(tz, dayEnd);
@@ -90,6 +90,9 @@ export default function Closing({ shop, onSaved }: { shop: Shop; onSaved?: () =>
     ["Net sales", money(c.net, cur), "b"],
     ["   of which delivery fees", money(c.fees, cur), "m"],
     ["Card (paid online)", money(c.card, cur), ""],
+    ...(c.foodpanda > 0
+      ? ([["foodpanda (paid by foodpanda)", money(c.foodpanda, cur), ""], [`   foodpanda commission ${fpCommission}%`, money((c.foodpanda * fpCommission) / 100, cur), "m"]] as [string, string, "b" | "m" | ""][])
+      : []),
     ["Cash", money(c.cash, cur), ""],
     ["− Expenses paid in cash", money(c.cashExpenses, cur), "m"],
     ["Cash expected in drawer", money(c.expectedCash, cur), "b"],
@@ -120,6 +123,8 @@ export default function Closing({ shop, onSaved }: { shop: Shop; onSaved?: () =>
         ["Net sales", c.net],
         ["Delivery fees", c.fees],
         ["Card (paid online)", c.card],
+        ["foodpanda (paid by foodpanda)", c.foodpanda],
+        [`foodpanda commission ${fpCommission}%`, roundMoney((c.foodpanda * fpCommission) / 100, 3)],
         ["Cash", c.cash],
         ["Expenses paid in cash", c.cashExpenses],
         ["Cash expected in drawer", c.expectedCash],

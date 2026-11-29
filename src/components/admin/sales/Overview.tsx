@@ -1,7 +1,7 @@
 "use client";
 import { useMemo } from "react";
 import { decimalsOf, money } from "@/lib/format";
-import { analyse, CHANNELS, daysIn, rangeLabel, type Analysis } from "@/lib/sales";
+import { analyse, CHANNELS, PAY_LABEL, daysIn, rangeLabel, type Analysis } from "@/lib/sales";
 import { zoned } from "@/lib/tz";
 import { downloadXlsx, moneyFmt, type Cell, type Sheet } from "@/lib/xlsx";
 import type { Order } from "@/lib/types";
@@ -15,8 +15,8 @@ const hourLong = (h: number) => `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
 
 export default function Overview({ shop, s }: { shop: Shop; s: SalesData }) {
   const { cur, tz, dayEnd } = shop;
-  const a = useMemo(() => analyse(s.orders, s.expenses, s.range, tz, dayEnd, s.costs), [s.orders, s.expenses, s.range, tz, dayEnd, s.costs]);
-  const p = useMemo(() => analyse(s.prevOrders, s.prevExpenses, s.prevRange, tz, dayEnd, s.costs), [s.prevOrders, s.prevExpenses, s.prevRange, tz, dayEnd, s.costs]);
+  const a = useMemo(() => analyse(s.orders, s.expenses, s.range, tz, dayEnd, s.costs, s.fpCommission), [s.orders, s.expenses, s.range, tz, dayEnd, s.costs, s.fpCommission]);
+  const p = useMemo(() => analyse(s.prevOrders, s.prevExpenses, s.prevRange, tz, dayEnd, s.costs, s.fpCommission), [s.prevOrders, s.prevExpenses, s.prevRange, tz, dayEnd, s.costs, s.fpCommission]);
   const single = s.range.from === s.range.to;
   const cmp = (now: number, before: number, good = true) => (s.compare ? change(now, before, good) : { delta: "", tone: "" as const });
 
@@ -78,13 +78,14 @@ export default function Overview({ shop, s }: { shop: Shop; s: SalesData }) {
         <Stat label="Expenses" value={money(k.expenses, cur)} {...cmp(k.expenses, q.expenses, false)} />
         <Stat label="Cancelled" value={`${k.cancelled}${k.cancelled ? ` · ${money(k.cancelledAmount, cur)}` : ""}`} {...cmp(k.cancelled, q.cancelled, false)} />
       </div>
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div className={`grid grid-cols-2 gap-3 ${k.foodpanda || q.foodpanda ? "md:grid-cols-5" : "md:grid-cols-4"}`}>
         <Stat small label="Cash" value={money(k.cash, cur)} />
         <Stat small label="Card" value={money(k.card, cur)} />
+        {(k.foodpanda > 0 || q.foodpanda > 0) && <Stat small label="foodpanda" value={money(k.foodpanda, cur)} testid="fp-stat" />}
         <Stat small label="Delivery fees" value={money(k.fees, cur)} />
         <Stat small label="Discounts" value={money(k.discounts, cur)} />
       </div>
-      <p className="text-xs text-muted">Net sales = paid and cash orders after discounts, without cancelled ones. Profit = net sales − expenses for these days.</p>
+      <p className="text-xs text-muted">Net sales = paid and cash orders after discounts, without cancelled ones. Profit = net sales − expenses{k.commission ? " − foodpanda commission" : ""} for these days.</p>
 
       {k.count === 0 && k.cancelled === 0 ? (
         <p className="card p-6 text-center text-muted">No orders on these days.</p>
@@ -158,7 +159,7 @@ export default function Overview({ shop, s }: { shop: Shop; s: SalesData }) {
                 <Bar key={t.key} label={`${t.key === "delivery" ? "Delivery" : "Pickup"}: ${t.count}`} value={`${money(t.amount, cur)} · ${t.share}%`} share={t.share} />
               ))}
               {a.payments.map((t) => (
-                <Bar key={t.key} label={`${t.key === "card" ? "Card" : "Cash"}: ${t.count}`} value={`${money(t.amount, cur)} · ${t.share}%`} share={t.share} />
+                <Bar key={t.key} label={`${PAY_LABEL[t.key] ?? t.key}: ${t.count}`} value={`${money(t.amount, cur)} · ${t.share}%`} share={t.share} />
               ))}
             </section>
             <section className="card space-y-3 p-4" data-testid="customers">
@@ -225,6 +226,11 @@ export default function Overview({ shop, s }: { shop: Shop; s: SalesData }) {
                 <h3 className="font-semibold">Profit</h3>
                 <div className="flex justify-between text-sm"><span>Net sales</span><b>{money(k.net, cur)}</b></div>
                 <div className="flex justify-between text-sm text-muted"><span>− Expenses (purchases, rent, gas, staff…)</span><span>{money(k.expenses, cur)}</span></div>
+                {k.foodpanda > 0 && (
+                  <div className="flex justify-between text-sm text-muted" data-testid="fp-commission">
+                    <span>− foodpanda commission ({s.fpCommission}% of {money(k.foodpanda, cur)})</span><span>{money(k.commission, cur)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between border-t-2 border-ink pt-2 text-lg">
                   <b>Profit</b>
                   <b className={k.profit < 0 ? "text-red-700" : "text-ok"}>{money(k.profit, cur)}{k.net > 0 ? ` · ${Math.round((k.profit / k.net) * 100)}%` : ""}</b>
@@ -273,10 +279,12 @@ function overviewWorkbook(a: Analysis, p: Analysis, s: SalesData, shop: Shop): S
       line("Average order", k.avg, q.avg),
       line("Cash", k.cash, q.cash),
       line("Card", k.card, q.card),
+      line("foodpanda sales", k.foodpanda, q.foodpanda),
+      line(`foodpanda commission (${s.fpCommission}%)`, k.commission, q.commission),
       line("Delivery fees", k.fees, q.fees),
       line("Discounts", k.discounts, q.discounts),
       line("Expenses", k.expenses, q.expenses),
-      line("Profit (net sales − expenses)", k.profit, q.profit),
+      line("Profit (net sales − expenses − foodpanda commission)", k.profit, q.profit),
       line("Cancelled orders", k.cancelled, q.cancelled),
       line("Cancelled amount", k.cancelledAmount, q.cancelledAmount),
       line("Customers", a.customers.total, p.customers.total),
@@ -332,7 +340,7 @@ function overviewWorkbook(a: Analysis, p: Analysis, s: SalesData, shop: Shop): S
     hoursSheet,
     groupSheet("Channels", "From", a.channels, (x) => CHANNELS[x as keyof typeof CHANNELS] ?? x),
     groupSheet("Delivery-Pickup", "Type", a.types, (x) => (x === "delivery" ? "Delivery" : "Pickup")),
-    groupSheet("Payment", "Payment", a.payments, (x) => (x === "card" ? "Card" : "Cash")),
+    groupSheet("Payment", "Payment", a.payments, (x) => PAY_LABEL[x] ?? x),
     groupSheet("Areas", "Area", a.zones),
     groupSheet("Staff", "Taken by", a.staff),
     dishes,

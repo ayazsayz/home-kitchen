@@ -239,7 +239,7 @@ export default function OrdersBoard({ role = "owner" }: { role?: Role }) {
 
   async function setStatus(o: Order, status: OrderStatus) {
     // Must open synchronously inside the click, or the browser blocks the popup.
-    if (waAuto && NOTIFY_STATUSES.includes(status)) window.open(waLink(o, status), "_blank", "noopener");
+    if (waAuto && o.customer_phone && o.source !== "foodpanda" && NOTIFY_STATUSES.includes(status)) window.open(waLink(o, status), "_blank", "noopener");
     setOrders((cur) => cur.map((x) => (x.id === o.id ? { ...x, status } : x)));
     await db.from("orders").update({ status, updated_at: new Date().toISOString() }).eq("id", o.id);
   }
@@ -440,7 +440,7 @@ export default function OrdersBoard({ role = "owner" }: { role?: Role }) {
             const o = editing;
             setEditing(null);
             setNotice(m);
-            setNoticeWa(whatsappLink(o.customer_phone, `Hi ${o.customer_name.split(" ")[0]}, we've updated your order #${o.order_no} as discussed. New total: ${money(total, c)}. ${window.location.origin}/order/${o.id}`));
+            if (o.customer_phone) setNoticeWa(whatsappLink(o.customer_phone, `Hi ${o.customer_name.split(" ")[0]}, we've updated your order #${o.order_no} as discussed. New total: ${money(total, c)}. ${window.location.origin}/order/${o.id}`));
             load();
           }} />
       )}
@@ -484,8 +484,11 @@ export default function OrdersBoard({ role = "owner" }: { role?: Role }) {
               {(blocked.has(o.customer_phone) || (o.first_order && !isDone(o)) || lateBy(o) > 0 || o.edited_at || o.cancel_reason || (o.source && o.source !== "web")) && (
                 <div className="mt-2 flex flex-wrap gap-1.5 text-xs font-semibold">
                   {o.source && o.source !== "web" && (
-                    <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-emerald-900" data-testid="source-badge">
-                      {o.source === "whatsapp" ? "💬 WhatsApp" : o.source === "phone" ? "📞 Phone" : "🚶 Walk-in"} order{o.created_by_name ? ` · by ${o.created_by_name}` : ""}
+                    <span className={`rounded-md px-2 py-0.5 ${o.source === "foodpanda" ? "bg-pink-100 text-pink-900" : "bg-emerald-100 text-emerald-900"}`} data-testid="source-badge">
+                      {o.source === "foodpanda"
+                        ? `🐼 foodpanda${o.external_ref ? ` #${o.external_ref}` : ""} · ${o.order_type === "pickup" ? "their rider" : "our rider"} · paid`
+                        : `${o.source === "whatsapp" ? "💬 WhatsApp" : o.source === "phone" ? "📞 Phone" : "🚶 Walk-in"} order`}
+                      {o.created_by_name ? ` · by ${o.created_by_name}` : ""}
                     </span>
                   )}
                   {lateBy(o) > 0 && <span className="animate-pulse rounded-md bg-red-600 px-2 py-0.5 text-white" data-testid="late-badge">⏰ Late by {lateBy(o)} min</span>}
@@ -524,11 +527,15 @@ export default function OrdersBoard({ role = "owner" }: { role?: Role }) {
 
               <div className="text-sm">
                 <div className="font-medium">{o.customer_name}</div>
-                <a href={`tel:${o.customer_phone}`} className="text-brand">{o.customer_phone}</a>
-                {" · "}
-                <a href={waLink(o, o.status)} target="_blank" rel="noreferrer" className="text-ok">
-                  WhatsApp
-                </a>
+                {o.customer_phone && (
+                  <>
+                    <a href={`tel:${o.customer_phone}`} className="text-brand">{o.customer_phone}</a>
+                    {" · "}
+                    <a href={waLink(o, o.status)} target="_blank" rel="noreferrer" className="text-ok">
+                      WhatsApp
+                    </a>
+                  </>
+                )}
                 {o.address && <p className="text-muted">{o.address}</p>}
                 {o.order_type === "delivery" && (o.driver_name || (drivers.length > 0 && ["accepted", "preparing", "ready", "out_for_delivery"].includes(o.status))) && (
                   <div className="mt-1 flex items-center gap-2">
@@ -583,10 +590,10 @@ export default function OrdersBoard({ role = "owner" }: { role?: Role }) {
                 {["accepted", "preparing", "ready", "out_for_delivery"].includes(o.status) && (
                   <button className="btn-ghost text-red-700" onClick={() => cancelOrder(o)} aria-label={`Cancel order ${o.order_no}`}>Cancel order</button>
                 )}
-                {canManage && (
+                {canManage && o.customer_phone && (
                   <button className="btn-ghost" onClick={() => editNote(o)} aria-label={`Customer note for order ${o.order_no}`} title="Note about this customer">📌</button>
                 )}
-                {canManage && !blocked.has(o.customer_phone) && ["new", "rejected"].includes(o.status) && (
+                {canManage && o.customer_phone && o.source !== "foodpanda" && !blocked.has(o.customer_phone) && ["new", "rejected"].includes(o.status) && (
                   <button className="btn-ghost text-red-700" onClick={() => blockNumber(o)} aria-label={`Block number for order ${o.order_no}`}>
                     🚫 Block
                   </button>

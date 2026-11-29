@@ -23,14 +23,15 @@ function kitchenTicket(o: Order, s: Pick<Settings, "timezone">) {
   return `
   <div class="ticket">
     <div style="text-align:center" class="big">KITCHEN · #${o.order_no}</div>
+    ${o.source === "foodpanda" ? `<div class="big" style="text-align:center;border:2px solid #000">FOODPANDA${o.external_ref ? ` #${esc(o.external_ref)}` : ""}</div>` : ""}
     ${o.edited_at ? `<div class="big" style="text-align:center;background:#000;color:#fff">** UPDATED ORDER **</div>` : ""}
-    <div style="text-align:center">${o.order_type === "pickup" ? "PICKUP" : "DELIVERY"}${o.zone_name ? ` · ${esc(o.zone_name)}` : ""} · ${esc(timeShort(o.created_at, s.timezone))}</div>
+    <div style="text-align:center">${o.source === "foodpanda" && o.order_type === "pickup" ? "FOODPANDA RIDER" : o.order_type === "pickup" ? "PICKUP" : "DELIVERY"}${o.zone_name ? ` · ${esc(o.zone_name)}` : ""} · ${esc(timeShort(o.created_at, s.timezone))}</div>
     ${o.scheduled_for ? `<div class="big" style="text-align:center;border:2px solid #000;margin-top:4px">FOR ${esc(fmtWhen(o.scheduled_for, s.timezone).toUpperCase())}</div>` : ""}
     <hr/>
     <table>${rows}</table>
     ${o.notes ? `<hr/><div class="big">NOTE: ${esc(o.notes)}</div>` : ""}
     ${o.customer_note ? `<hr/><div class="big">CUSTOMER: ${esc(o.customer_note)}</div>` : ""}
-    <div>${o.payment_status === "paid" ? "PAID" : "CASH"}</div>
+    <div>${o.source === "foodpanda" ? "PAID · FOODPANDA" : o.payment_status === "paid" ? "PAID" : "CASH"}</div>
     <hr/>
     <div>${esc(o.customer_name)}</div>
   </div>`;
@@ -70,11 +71,11 @@ function receipt(o: Order, s: Settings, qr: string) {
       ${vat > 0 ? `<tr><td>Incl. VAT ${o.vat_percent}%</td><td class="amt">${money(vat, c)}</td></tr>` : ""}
     </table>
     <div class="big" style="text-align:center;margin-top:4px">${
-      o.payment_status === "paid" ? "PAID BY CARD" : `CASH · COLLECT ${money(o.total, c)}`
+      o.source === "foodpanda" ? `PAID BY FOODPANDA${o.external_ref ? ` · #${esc(o.external_ref)}` : ""}` : o.payment_status === "paid" ? "PAID BY CARD" : `CASH · COLLECT ${money(o.total, c)}`
     }</div>
     <hr/>
     <div><b>${esc(o.customer_name)}</b></div>
-    <div>${esc(o.customer_phone)}</div>
+    ${o.customer_phone ? `<div>${esc(o.customer_phone)}</div>` : ""}
     ${o.address ? `<div>${esc(o.address)}</div>` : ""}
     ${o.notes ? `<div>Note: ${esc(o.notes)}</div>` : ""}
     ${qr ? `<div style="text-align:center;margin-top:6px"><img src="${qr}" style="width:30mm;height:30mm" alt=""/><div>Scan for map</div></div>` : ""}
