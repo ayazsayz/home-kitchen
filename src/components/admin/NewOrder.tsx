@@ -10,17 +10,17 @@ import OptionsSheet from "@/components/OptionsSheet";
 import { emojiFor } from "@/components/MenuClient";
 import type { Category, DeliveryZone, MenuItem, PickedOption, Settings } from "@/lib/types";
 
-type Source = "whatsapp" | "phone" | "walkin";
+type Source = "whatsapp" | "phone" | "walkin" | "foodpanda";
 type Line = { key: string; id: string; name: string; qty: number; unit: number; choiceIds: string[]; options: PickedOption[] };
 type Known = { orders: number; note: string; blocked: boolean } | null;
-type Form = { phone: string; name: string; address: string; zoneId: string; notes: string; promo: string };
+type Form = { phone: string; name: string; address: string; zoneId: string; notes: string; promo: string; fpRef?: string };
 type Held = { key: string; label: string; count: number; at: string; source: Source; type: "delivery" | "pickup"; form: Form; lines: Line[] };
 
 const POPULAR = "__popular";
 const ALL = "__all";
 const HELD_KEY = "hk_held_orders_v1";
 
-const SOURCES: [Source, string][] = [["whatsapp", "💬 WhatsApp"], ["phone", "📞 Phone"], ["walkin", "🚶 Walk-in"]];
+const SOURCES: [Source, string, string][] = [["whatsapp", "💬", "WhatsApp"], ["phone", "📞", "Phone"], ["walkin", "🚶", "Walk-in"], ["foodpanda", "🐼", "foodpanda"]];
 
 /**
  * Counter POS: staff enter an order that came in by WhatsApp, phone or at the door — dishes first (picture tiles by
@@ -41,10 +41,13 @@ export default function NewOrder({ settings, categories, items, zones, popular =
   const [picking, setPicking] = useState<MenuItem | null>(null);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const [done, setDone] = useState<{ id: string; no: number; total: number; name: string; phone: string; type: "delivery" | "pickup" } | null>(null);
+  const [done, setDone] = useState<{ id: string; no: number; total: number; name: string; phone: string; type: "delivery" | "pickup"; fpRef?: string } | null>(null);
 
+  const fp = source === "foodpanda";
+  /** foodpanda orders use the dish's foodpanda price when one is set */
+  const priceOf = (m: MenuItem) => (fp && m.price_foodpanda != null ? Number(m.price_foodpanda) : m.price);
   const zone = zones.find((z) => z.id === form.zoneId);
-  const fee = type === "delivery" ? (zones.length ? zone?.fee ?? 0 : Number(settings.delivery_fee) || 0) : 0;
+  const fee = fp ? 0 : type === "delivery" ? (zones.length ? zone?.fee ?? 0 : Number(settings.delivery_fee) || 0) : 0;
   const subtotal = roundMoney(lines.reduce((s, l) => s + l.unit * l.qty, 0), cur.decimals ?? 2);
   const catName = (id: string | null) => categories.find((c) => c.id === id)?.name ?? "Other";
   const hasOpts = (m: MenuItem) => m.option_groups?.some((g) => g.choices.length > 0);
@@ -80,18 +83,30 @@ export default function NewOrder({ settings, categories, items, zones, popular =
   }
 
   function add(m: MenuItem) {
-    if (hasOpts(m)) return setPicking(m);
+    if (hasOpts(m)) return setPicking({ ...m, price: priceOf(m) });
     const same = lines.find((l) => l.id === m.id && !l.choiceIds.length);
     if (same) return setLines((cur) => cur.map((l) => (l.key === same.key ? { ...l, qty: l.qty + 1 } : l)));
-    setLines((cur) => [...cur, { key: crypto.randomUUID(), id: m.id, name: m.name, qty: 1, unit: m.price, choiceIds: [], options: [] }]);
+    setLines((cur) => [...cur, { key: crypto.randomUUID(), id: m.id, name: m.name, qty: 1, unit: priceOf(m), choiceIds: [], options: [] }]);
   }
+  // Switching to / from foodpanda re-prices what's already in the order
+  useEffect(() => {
+    setLines((ls) =>
+      ls.map((l) => {
+        const m = items.find((i) => i.id === l.id);
+        if (!m) return l;
+        const base = source === "foodpanda" && m.price_foodpanda != null ? Number(m.price_foodpanda) : m.price;
+        return { ...l, unit: roundMoney(base + l.options.reduce((x, o) => x + (o.price || 0), 0), cur.decimals ?? 2) };
+      }),
+    );
+  }, [source, items, cur.decimals]);
   const setQty = (key: string, qty: number) => setLines((cur) => (qty <= 0 ? cur.filter((l) => l.key !== key) : cur.map((l) => (l.key === key ? { ...l, qty } : l))));
 
   async function place(e: React.FormEvent) {
     e.preventDefault();
     setErr("");
     if (!lines.length) return setErr("Add at least one dish");
-    if (type === "delivery" && zones.length && !zone) return setErr("Choose the delivery area");
+    if (type === "delivery" && zones.length && !zone && !fp) return setErr("Choose the delivery area");
+    if (fp && !(form.fpRef ?? "").trim()) return setErr("Enter the foodpanda order number");
     setBusy(true);
     const res = await fetch("/api/orders", {
       method: "POST",
@@ -102,10 +117,11 @@ export default function NewOrder({ settings, categories, items, zones, popular =
         customer_name: form.name,
         customer_phone: form.phone,
         address: form.address,
-        zone_id: type === "delivery" && zones.length ? form.zoneId : undefined,
+        zone_id: type === "delivery" && zones.length && !fp ? form.zoneId : undefined,
+        external_ref: fp ? (form.fpRef ?? "").trim() : undefined,
         notes: form.notes,
         payment_method: "cod",
-        promo_code: form.promo.trim() || undefined,
+        promo_code: fp ? undefined : form.promo.trim() || undefined,
         items: lines.map((l) => ({ id: l.id, qty: l.qty, choiceIds: l.choiceIds })),
       }),
     });
@@ -113,7 +129,7 @@ export default function NewOrder({ settings, categories, items, zones, popular =
     setBusy(false);
     if (!res.ok) return setErr(d.error || "Could not place the order");
     const { data: row } = await db.from("orders").select("total").eq("id", d.id).single();
-    setDone({ id: d.id, no: d.order_no, total: Number(row?.total ?? subtotal + fee), name: form.name, phone: normalisePhone(form.phone, settings.phone_country_code), type });
+    setDone({ id: d.id, no: d.order_no, total: Number(row?.total ?? subtotal + fee), name: form.name, phone: normalisePhone(form.phone, settings.phone_country_code), type, fpRef: fp ? (form.fpRef ?? "").trim() : "" });
   }
 
   // "/" jumps to the dish search (unless typing in a field)
@@ -171,7 +187,7 @@ export default function NewOrder({ settings, categories, items, zones, popular =
     setDone(null);
     setLines([]);
     setKnown(null);
-    setForm({ phone: "", name: "", address: "", zoneId: "", notes: "", promo: "" });
+    setForm({ phone: "", name: "", address: "", zoneId: "", notes: "", promo: "", fpRef: "" });
     setErr("");
     setQ("");
   }
@@ -184,14 +200,17 @@ export default function NewOrder({ settings, categories, items, zones, popular =
         <div className="text-5xl">✅</div>
         <h1 className="text-2xl font-bold">Order #{done.no} placed</h1>
         <p className="text-muted">Total {money(done.total, cur)}. It&apos;s on the Orders screen now (and prints if auto-print is on).</p>
+        {done.fpRef && <p className="rounded-xl bg-pink-100 px-3 py-2 text-sm font-semibold text-pink-900">🐼 foodpanda #{done.fpRef} · paid by foodpanda</p>}
         <p className="rounded-xl bg-cream px-3 py-2 text-sm" data-testid="done-type">
-          {done.type === "delivery"
+          {done.fpRef && done.type === "pickup" ? "🐼 foodpanda rider collects it — it won't go to our drivers." : done.type === "delivery"
             ? "🛵 Delivery — it appears on the drivers' Deliveries screen once the kitchen marks it Ready."
             : "🏃 Pickup — the customer collects it, so it won't go to drivers."}
         </p>
-        <a className="btn w-full bg-[#25D366] hover:bg-[#1da851]" href={whatsappLink(done.phone, msg)} target="_blank" rel="noreferrer">
-          💬 Send confirmation & tracking link
-        </a>
+        {!done.fpRef && done.phone && (
+          <a className="btn w-full bg-[#25D366] hover:bg-[#1da851]" href={whatsappLink(done.phone, msg)} target="_blank" rel="noreferrer">
+            💬 Send confirmation & tracking link
+          </a>
+        )}
         <div className="flex gap-2">
           <button type="button" className="btn-ghost flex-1" onClick={reset}>+ Another order</button>
           <Link href="/admin" className="btn-ghost flex-1">Go to Orders</Link>
@@ -262,7 +281,7 @@ export default function NewOrder({ settings, categories, items, zones, popular =
                     <span className="flex flex-1 flex-col gap-1 p-3">
                       <span className="line-clamp-2 text-sm font-extrabold leading-tight">{m.name}</span>
                       <span className="text-xs text-muted">{catName(m.category_id)}</span>
-                      <span className="mt-auto text-[15px] font-bold text-brand">{money(m.price, cur)}</span>
+                      <span className="mt-auto text-[15px] font-bold text-brand">{money(priceOf(m), cur)}</span>
                     </span>
                   </button>
                 </li>
@@ -286,11 +305,12 @@ export default function NewOrder({ settings, categories, items, zones, popular =
                 ))}
               </div>
             )}
-            <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Order came in by">
-              {SOURCES.map(([k, label]) => (
+            <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Order came in by">
+              {SOURCES.map(([k, icon, label]) => (
                 <button key={k} type="button" role="radio" aria-checked={source === k}
-                  onClick={() => { setSource(k); setType(k === "walkin" ? "pickup" : "delivery"); }}
-                  className={`min-h-10 rounded-lg border px-1 text-sm font-semibold ${source === k ? "border-brand bg-brand/10 text-brand-dark" : "border-line bg-paper"}`}>
+                  onClick={() => { setSource(k); setType(k === "walkin" || k === "foodpanda" ? "pickup" : "delivery"); }}
+                  className={`flex min-h-12 flex-col items-center justify-center rounded-lg border px-0.5 text-xs font-semibold leading-tight ${source === k ? (k === "foodpanda" ? "border-pink-600 bg-pink-50 text-pink-800" : "border-brand bg-brand/10 text-brand-dark") : "border-line bg-paper"}`}>
+                  <span aria-hidden="true" className="text-base">{icon}</span>
                   {label}
                 </button>
               ))}
@@ -299,19 +319,26 @@ export default function NewOrder({ settings, categories, items, zones, popular =
               {(["delivery", "pickup"] as const).map((k) => (
                 <button key={k} type="button" onClick={() => setType(k)} aria-pressed={type === k}
                   className={`min-h-10 rounded-lg border px-2 text-sm font-semibold ${type === k ? "border-ink bg-ink text-white" : "border-line bg-paper"}`}>
-                  {k === "delivery" ? "🛵 Delivery" : "🏃 Pickup"}
+                  {fp ? (k === "delivery" ? "🛵 Our rider" : "🐼 foodpanda rider") : k === "delivery" ? "🛵 Delivery" : "🏃 Pickup"}
                 </button>
               ))}
             </div>
+            {fp && (
+              <div>
+                <label className="label !mb-0.5 !text-xs" htmlFor="no-fp-ref">foodpanda order #</label>
+                <input id="no-fp-ref" className="input !py-2 font-semibold" required placeholder="From the foodpanda tablet, e.g. x7kq-3p2d" value={form.fpRef ?? ""}
+                  onChange={(e) => setForm({ ...form, fpRef: e.target.value })} />
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <div>
-                <label className="label !mb-0.5 !text-xs" htmlFor="no-phone">Mobile number</label>
-                <input id="no-phone" className="input !py-2" inputMode="tel" required placeholder={regionOf(settings.country)?.mobileExample} value={form.phone}
+                <label className="label !mb-0.5 !text-xs" htmlFor="no-phone">{fp ? "Mobile (optional)" : "Mobile number"}</label>
+                <input id="no-phone" className="input !py-2" inputMode="tel" required={!fp} placeholder={regionOf(settings.country)?.mobileExample} value={form.phone}
                   onChange={(e) => setForm({ ...form, phone: e.target.value })} onBlur={lookup} />
               </div>
               <div>
-                <label className="label !mb-0.5 !text-xs" htmlFor="no-name">Name</label>
-                <input id="no-name" className="input !py-2" required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+                <label className="label !mb-0.5 !text-xs" htmlFor="no-name">{fp ? "Name (optional)" : "Name"}</label>
+                <input id="no-name" className="input !py-2" required={!fp} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
               </div>
             </div>
             {known && (
@@ -323,7 +350,7 @@ export default function NewOrder({ settings, categories, items, zones, popular =
             )}
             {type === "delivery" && (
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,10rem)_1fr] lg:grid-cols-[minmax(0,9rem)_1fr]">
-                {zones.length > 0 && (
+                {zones.length > 0 && !fp && (
                   <div>
                     <label className="label !mb-0.5 !text-xs" htmlFor="no-zone">Area</label>
                     <select id="no-zone" className="input !py-2" value={form.zoneId} onChange={(e) => setForm({ ...form, zoneId: e.target.value })}>
@@ -332,7 +359,7 @@ export default function NewOrder({ settings, categories, items, zones, popular =
                     </select>
                   </div>
                 )}
-                <div className={zones.length ? "" : "sm:col-span-2 lg:col-span-2"}>
+                <div className={zones.length && !fp ? "" : "sm:col-span-2 lg:col-span-2"}>
                   <label className="label !mb-0.5 !text-xs" htmlFor="no-address">Address</label>
                   <input id="no-address" className="input !py-2" required value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
                 </div>
@@ -370,15 +397,15 @@ export default function NewOrder({ settings, categories, items, zones, popular =
           </div>
 
           <div className="space-y-2 border-t border-line p-3">
-            <div className="grid grid-cols-[1fr_7rem] gap-2">
+            <div className={`grid gap-2 ${fp ? "grid-cols-1" : "grid-cols-[1fr_7rem]"}`}>
               <input id="no-notes" className="input !py-2 text-sm" aria-label="Notes" placeholder="Note: less spicy, ring the bell…" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-              <input id="no-promo" className="input !py-2 text-sm uppercase" aria-label="Promo code" placeholder="Promo" value={form.promo} onChange={(e) => setForm({ ...form, promo: e.target.value })} />
+              {!fp && <input id="no-promo" className="input !py-2 text-sm uppercase" aria-label="Promo code" placeholder="Promo" value={form.promo} onChange={(e) => setForm({ ...form, promo: e.target.value })} />}
             </div>
             <div className="space-y-0.5 text-sm">
               <div className="flex justify-between text-muted"><span>Dishes</span><span>{money(subtotal, cur)}</span></div>
               {type === "delivery" && <div className="flex justify-between text-muted"><span>Delivery{zone ? ` · ${zone.name}` : ""}</span><span>{money(fee, cur)}</span></div>}
-              <div className="flex justify-between pt-1 text-xl font-extrabold"><span>Total (cash)</span><span data-testid="new-order-total">{money(total, cur)}</span></div>
-              <p className="text-xs text-muted">Loyalty rewards and promo codes are applied when you place it.</p>
+              <div className="flex justify-between pt-1 text-xl font-extrabold"><span>{fp ? "Total (paid by foodpanda)" : "Total (cash)"}</span><span data-testid="new-order-total">{money(total, cur)}</span></div>
+              <p className="text-xs text-muted">{fp ? "foodpanda prices where set on the dish · no delivery fee, promo or loyalty." : "Loyalty rewards and promo codes are applied when you place it."}</p>
             </div>
             {err && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{err}</p>}
             <div className="grid grid-cols-[6rem_1fr] gap-2">

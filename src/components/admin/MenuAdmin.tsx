@@ -134,6 +134,9 @@ export default function MenuAdmin() {
       ...row,
       price: Number(row.price) || 0,
       cost: row.cost === null || row.cost === undefined || (row.cost as unknown) === "" ? null : Math.max(0, Number(row.cost) || 0),
+      ...("price_foodpanda" in row
+        ? { price_foodpanda: row.price_foodpanda == null || (row.price_foodpanda as unknown) === "" ? null : Math.max(0, Number(row.price_foodpanda) || 0) }
+        : {}),
       sort: Number(row.sort) || 0,
       daily_limit: row.daily_limit === null || (row.daily_limit as unknown) === "" ? null : Math.max(0, Math.round(Number(row.daily_limit))),
       // drop empty choices / groups
@@ -302,6 +305,11 @@ export default function MenuAdmin() {
                 <input id="dish-cost" className="input disabled:bg-cream disabled:text-muted" type="number" min={0} step="any" placeholder="optional" value={draft.cost ?? ""}
                   disabled={recipe.some((l) => l.stock_item_id && Number(l.qty) > 0)} title="Worked out from the recipe below"
                   onChange={(e) => setDraft({ ...draft, cost: e.target.value === "" ? null : (e.target.value as unknown as number) })} />
+              </div>
+              <div>
+                <label className="label" htmlFor="dish-fp-price">foodpanda price</label>
+                <input id="dish-fp-price" className="input" type="number" min={0} step="any" placeholder="same as menu" value={draft.price_foodpanda ?? ""}
+                  onChange={(e) => setDraft({ ...draft, price_foodpanda: e.target.value === "" ? null : (e.target.value as unknown as number) })} />
               </div>
               <div className="col-span-2 sm:col-span-1">
                 <label className="label">Category</label>

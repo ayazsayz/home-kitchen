@@ -1,6 +1,6 @@
 "use client";
 import { decimalsOf, money, type Currency } from "@/lib/format";
-import { CHANNELS, channelOf, isCancelled, isCard } from "@/lib/sales";
+import { CHANNELS, channelOf, isCancelled, PAY_LABEL, payOf } from "@/lib/sales";
 import { bizDate, dateTimeFull } from "@/lib/tz";
 import type { Order } from "@/lib/types";
 import { moneyFmt, type Cell, type Sheet } from "@/lib/xlsx";
@@ -61,9 +61,10 @@ export const STATUS: Record<string, string> = {
 export function ordersSheet(name: string, orders: Order[], shop: Shop): Sheet {
   const dp = decimalsOf(shop.cur);
   const m = moneyFmt(dp);
-  const head = ["Order #", "Business day", "Date & time", "Status", "From", "Type", "Customer", "Phone", "Items", "Area", "Payment", "Taken by", "Promo", "Subtotal", "Delivery fee", "Discount", "Total"];
+  const head = ["Order #", "foodpanda #", "Business day", "Date & time", "Status", "From", "Type", "Customer", "Phone", "Items", "Area", "Payment", "Taken by", "Promo", "Subtotal", "Delivery fee", "Discount", "Total"];
   const rows: Cell[][] = orders.map((o) => [
     o.order_no,
+    o.external_ref ?? "",
     bizDate(o.created_at, shop.tz, shop.dayEnd),
     dateTimeFull(o.created_at, shop.tz),
     STATUS[o.status] ?? o.status,
@@ -73,7 +74,7 @@ export function ordersSheet(name: string, orders: Order[], shop: Shop): Sheet {
     o.customer_phone,
     (o.order_items ?? []).map((i) => `${i.qty}× ${i.name}${i.options?.length ? ` (${i.options.map((x) => x.name).join(", ")})` : ""}`).join("; "),
     o.zone_name ?? "",
-    isCard(o) ? "Card" : "Cash",
+    PAY_LABEL[payOf(o)],
     o.created_by_name ?? "",
     o.promo_code ?? "",
     o.subtotal,
@@ -83,12 +84,12 @@ export function ordersSheet(name: string, orders: Order[], shop: Shop): Sheet {
   ]);
   const ok = orders.filter((o) => !isCancelled(o));
   const total = (f: (o: Order) => number) => Math.round(ok.reduce((s, o) => s + f(o), 0) * 1000) / 1000;
-  rows.push([], ["Total (without cancelled)", null, null, null, null, null, null, null, `${ok.length} orders`, null, null, null, null, total((o) => o.subtotal), total((o) => o.delivery_fee), total((o) => o.discount || 0), total((o) => o.total)]);
+  rows.push([], ["Total (without cancelled)", null, null, null, null, null, null, null, null, `${ok.length} orders`, null, null, null, null, total((o) => o.subtotal), total((o) => o.delivery_fee), total((o) => o.discount || 0), total((o) => o.total)]);
   return {
     name,
     rows: [head, ...rows],
-    widths: [9, 12, 20, 12, 10, 9, 20, 15, 48, 14, 9, 12, 10, 12, 12, 10, 12],
-    numFmt: [...Array(13).fill(null), m, m, m, m],
+    widths: [9, 12, 12, 20, 12, 10, 9, 20, 15, 48, 14, 10, 12, 10, 12, 12, 10, 12],
+    numFmt: [...Array(14).fill(null), m, m, m, m],
     bold: [rows.length],
   };
 }

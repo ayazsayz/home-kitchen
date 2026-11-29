@@ -49,7 +49,8 @@ export type Settings = {
   max_orders_phone: number; // per 10 min, 0 = no limit
   max_orders_device: number;
   late_minutes: number; // kitchen alert after N minutes, 0 = off
-  day_end_hour: number | null; // business day ends at this hour (0–6), null = Auto from opening hours
+  day_end_hour: number | null;
+  foodpanda_commission: number; // % foodpanda keeps from each order (for the sales report) // business day ends at this hour (0–6), null = Auto from opening hours
   backup_weekly: boolean;
   whatsapp_button: boolean;
   legal_extra: string;
@@ -134,6 +135,8 @@ export type MenuItem = {
   option_groups: OptionGroup[];
   daily_limit: number | null;
   cost?: number | null;
+  /** price on foodpanda (empty = menu price) */
+  price_foodpanda?: number | null;
   name_i18n?: I18nText;
   description_i18n?: I18nText;
   tags?: DishTag[];
@@ -185,7 +188,9 @@ export type Order = {
   cancelled_by_name?: string;
   edited_at?: string | null;
   edit_note?: string;
-  source?: "web" | "whatsapp" | "phone" | "walkin";
+  source?: "web" | "whatsapp" | "phone" | "walkin" | "foodpanda";
+  /** order number on the foodpanda tablet */
+  external_ref?: string;
   created_by_name?: string;
   /** staff note about this customer (loaded on the Orders screen, not stored on the order) */
   customer_note?: string;

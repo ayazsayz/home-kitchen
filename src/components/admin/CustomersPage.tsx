@@ -85,6 +85,7 @@ export default function CustomersPage() {
   const customers = useMemo(() => {
     const map = new Map<string, Customer>();
     for (const r of rows) {
+      if (!r.customer_phone) continue; // e.g. foodpanda orders without a number
       let c = map.get(r.customer_phone);
       if (!c) {
         // rows are newest first, so the first one seen has the latest name and address

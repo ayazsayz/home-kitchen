@@ -1,7 +1,7 @@
 "use client";
 import { useMemo, useState } from "react";
 import { money, roundMoney } from "@/lib/format";
-import { CHANNELS, channelOf, isCancelled, isCard, matches } from "@/lib/sales";
+import { CHANNELS, channelOf, isCancelled, matches, PAY_LABEL, payOf } from "@/lib/sales";
 import { bizDate, timeShort } from "@/lib/tz";
 import { downloadXlsx } from "@/lib/xlsx";
 import type { Order } from "@/lib/types";
@@ -15,6 +15,7 @@ const CHIPS: { group: keyof Filter; value: string; label: string }[] = [
   { group: "type", value: "pickup", label: "Pickup" },
   { group: "pay", value: "cash", label: "Cash" },
   { group: "pay", value: "card", label: "Card" },
+  { group: "pay", value: "foodpanda", label: "Paid by foodpanda" },
   { group: "status", value: "done", label: "Completed" },
   { group: "status", value: "open", label: "In progress" },
   { group: "status", value: "cancelled", label: "Cancelled" },
@@ -35,7 +36,7 @@ export default function OrdersSearch({ shop, s }: { shop: Shop; s: SalesData }) 
         matches(o, q) &&
         (!f.channel || channelOf(o) === f.channel) &&
         (!f.type || o.order_type === f.type) &&
-        (!f.pay || (f.pay === "card") === isCard(o)) &&
+        (!f.pay || payOf(o) === f.pay) &&
         (!f.status ||
           (f.status === "cancelled" ? isCancelled(o) : f.status === "done" ? o.status === "completed" : !isCancelled(o) && o.status !== "completed")),
     );
@@ -133,12 +134,12 @@ function Row({ o, shop, open, toggle }: { o: Order; shop: Shop; open: boolean; t
   return (
     <>
       <tr className={`border-t border-line ${cancelled ? "text-muted" : ""}`} data-testid="order-row">
-        <td className="p-2"><button type="button" className="font-bold text-brand" onClick={toggle} aria-expanded={open}>#{o.order_no}</button></td>
+        <td className="p-2"><button type="button" className="font-bold text-brand" onClick={toggle} aria-expanded={open}>#{o.order_no}</button>{o.external_ref ? <span className="block text-xs text-pink-800">🐼 {o.external_ref}</span> : null}</td>
         <td className="whitespace-nowrap p-2">{bizDate(o.created_at, tz, dayEnd).slice(5).replace("-", "/")} · {timeShort(o.created_at, tz)}</td>
         <td className="p-2">{o.customer_name}<span className="block text-xs text-muted">{o.customer_phone}</span></td>
         <td className="max-w-[18rem] truncate p-2 text-muted" title={items}>{items}</td>
         <td className="p-2">{CHANNELS[channelOf(o)]}</td>
-        <td className="p-2">{isCard(o) ? "Card" : "Cash"}</td>
+        <td className="p-2">{PAY_LABEL[payOf(o)]}</td>
         <td className="p-2">
           <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${cancelled ? "bg-red-100 text-red-800" : o.status === "completed" ? "bg-green-100 text-green-800" : "bg-amber-100 text-amber-900"}`}>
             {STATUS[o.status] ?? o.status}
