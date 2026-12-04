@@ -7,6 +7,8 @@ import { normalisePhone, regionOf, validPhone } from "@/lib/region";
 import { optionsText } from "@/lib/options";
 import { whatsappLink } from "@/lib/whatsapp";
 import OptionsSheet from "@/components/OptionsSheet";
+import DealSheet from "@/components/DealSheet";
+import { DEAL_GROUP, dealAvailable, isChoiceSlot, isDeal, menuLite, resolveDeal } from "@/lib/options";
 import { emojiFor } from "@/components/MenuClient";
 import type { Category, DeliveryZone, MenuItem, PickedOption, Settings } from "@/lib/types";
 
@@ -26,8 +28,13 @@ const SOURCES: [Source, string, string][] = [["whatsapp", "💬", "WhatsApp"], [
  * Counter POS: staff enter an order that came in by WhatsApp, phone or at the door — dishes first (picture tiles by
  * category), then customer and delivery in the order panel. It then flows like any web order.
  */
-export default function NewOrder({ settings, categories, items, zones, popular = [] }: { settings: Settings; categories: Category[]; items: MenuItem[]; zones: DeliveryZone[]; popular?: string[] }) {
+export default function NewOrder({ settings, categories, items: menuItems, zones, popular = [], allItems }: { settings: Settings; categories: Category[]; items: MenuItem[]; zones: DeliveryZone[]; popular?: string[]; allItems?: MenuItem[] }) {
   const db = useMemo(() => supabaseBrowser(), []);
+  // deals show only while everything inside them can be made
+  const items = useMemo(() => {
+    const l = menuLite(allItems ?? menuItems);
+    return menuItems.filter((m) => !isDeal(m) || dealAvailable(m, l));
+  }, [menuItems, allItems]);
   const cur = currencyOf(settings);
   const [source, setSource] = useState<Source>("whatsapp");
   const [type, setType] = useState<"delivery" | "pickup">("delivery");
@@ -50,7 +57,8 @@ export default function NewOrder({ settings, categories, items, zones, popular =
   const fee = fp ? 0 : type === "delivery" ? (zones.length ? zone?.fee ?? 0 : Number(settings.delivery_fee) || 0) : 0;
   const subtotal = roundMoney(lines.reduce((s, l) => s + l.unit * l.qty, 0), cur.decimals ?? 2);
   const catName = (id: string | null) => categories.find((c) => c.id === id)?.name ?? "Other";
-  const hasOpts = (m: MenuItem) => m.option_groups?.some((g) => g.choices.length > 0);
+  const lite = useMemo(() => menuLite(allItems ?? items), [allItems, items]);
+  const hasOpts = (m: MenuItem) => (isDeal(m) ? m.deal!.slots.some(isChoiceSlot) : m.option_groups?.some((g) => g.choices.length > 0));
   const term = q.trim().toLowerCase();
   const shown = term
     ? items.filter((i) => i.name.toLowerCase().includes(term) || catName(i.category_id).toLowerCase().includes(term))
@@ -84,6 +92,13 @@ export default function NewOrder({ settings, categories, items, zones, popular =
 
   function add(m: MenuItem) {
     if (hasOpts(m)) return setPicking({ ...m, price: priceOf(m) });
+    if (isDeal(m)) {
+      const r = resolveDeal(m, [], lite);
+      if (!r.ok) return setErr(r.error);
+      const same = lines.find((l) => l.id === m.id);
+      if (same) return setLines((cur) => cur.map((l) => (l.key === same.key ? { ...l, qty: l.qty + 1 } : l)));
+      return setLines((cur) => [...cur, { key: crypto.randomUUID(), id: m.id, name: m.name, qty: 1, unit: priceOf(m), choiceIds: [], options: r.picked }]);
+    }
     const same = lines.find((l) => l.id === m.id && !l.choiceIds.length);
     if (same) return setLines((cur) => cur.map((l) => (l.key === same.key ? { ...l, qty: l.qty + 1 } : l)));
     setLines((cur) => [...cur, { key: crypto.randomUUID(), id: m.id, name: m.name, qty: 1, unit: priceOf(m), choiceIds: [], options: [] }]);
@@ -95,10 +110,11 @@ export default function NewOrder({ settings, categories, items, zones, popular =
         const m = items.find((i) => i.id === l.id);
         if (!m) return l;
         const base = source === "foodpanda" && m.price_foodpanda != null ? Number(m.price_foodpanda) : m.price;
-        return { ...l, unit: roundMoney(base + l.options.reduce((x, o) => x + (o.price || 0), 0), cur.decimals ?? 2) };
+        const extra = isDeal(m) ? (() => { const r = resolveDeal(m, l.choiceIds, lite); return r.ok ? r.extra : 0; })() : l.options.reduce((x, o) => x + (o.price || 0), 0);
+        return { ...l, unit: roundMoney(base + extra, cur.decimals ?? 2) };
       }),
     );
-  }, [source, items, cur.decimals]);
+  }, [source, items, cur.decimals, lite]);
   const setQty = (key: string, qty: number) => setLines((cur) => (qty <= 0 ? cur.filter((l) => l.key !== key) : cur.map((l) => (l.key === key ? { ...l, qty } : l))));
 
   async function place(e: React.FormEvent) {
@@ -424,7 +440,15 @@ export default function NewOrder({ settings, categories, items, zones, popular =
         </a>
       )}
 
-      {picking && (
+      {picking && isDeal(picking) && (
+        <DealSheet item={picking} menu={allItems ?? items} currency={cur} basePrice={picking.price} onClose={() => setPicking(null)}
+          onAdd={(choiceIds, labels, unit, qty) => {
+            const options: PickedOption[] = labels.map((n) => ({ group: DEAL_GROUP, name: n, price: 0 }));
+            setLines((cur) => [...cur, { key: crypto.randomUUID(), id: picking.id, name: picking.name, qty, unit, choiceIds, options }]);
+            setPicking(null);
+          }} />
+      )}
+      {picking && !isDeal(picking) && (
         <OptionsSheet item={picking} currency={cur} onClose={() => setPicking(null)}
           onAdd={(choiceIds, _labels, unit, qty) => {
             const options: PickedOption[] = choiceIds.map((cid) => {

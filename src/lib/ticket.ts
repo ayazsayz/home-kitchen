@@ -1,6 +1,6 @@
 "use client";
 import { currencyOf, money, timeShort, vatIncluded } from "./format";
-import { optionsText } from "./options";
+import { DEAL_GROUP, optionsText } from "./options";
 import { fmtWhen } from "./schedule";
 import { mapsLink } from "./maps";
 import type { Order, Settings } from "./types";
@@ -10,13 +10,17 @@ const esc = (s: string) =>
 
 export type PrintMode = "kitchen" | "receipt" | "both";
 
+const isDealLine = (opts: { group: string }[] | undefined) => !!opts?.length && opts.every((o) => o.group === DEAL_GROUP);
+
 /** Kitchen ticket: large quantities, no prices. */
 function kitchenTicket(o: Order, s: Pick<Settings, "timezone">) {
   const rows = (o.order_items ?? [])
     .map(
       (i) =>
         `<tr><td class="big" style="width:9mm">${i.qty}×</td><td class="big">${esc(i.name)}${
-          i.options?.length ? `<div style="font-size:14px;font-weight:700">+ ${esc(optionsText(i.options))}</div>` : ""
+          isDealLine(i.options)
+            ? `<div style="font-size:15px;font-weight:700">${i.qty > 1 ? "each:" : ""}${i.options.map((o) => `<div>&nbsp;• ${esc(o.name)}</div>`).join("")}</div>`
+            : i.options?.length ? `<div style="font-size:14px;font-weight:700">+ ${esc(optionsText(i.options))}</div>` : ""
         }</td></tr>`,
     )
     .join("");

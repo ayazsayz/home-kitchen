@@ -194,6 +194,7 @@ export default function Overview({ shop, s }: { shop: Shop; s: SalesData }) {
                   <tr>
                     <th className="py-1 font-medium">Dish</th>
                     <th className="py-1 text-right font-medium">Sold</th>
+                    {Object.keys(a.inDeals).length > 0 && <th className="py-1 text-right font-medium">In deals</th>}
                     <th className="py-1 text-right font-medium">Sales</th>
                     <th className="py-1 text-right font-medium">Cost</th>
                     <th className="py-1 text-right font-medium">Profit</th>
@@ -205,6 +206,7 @@ export default function Overview({ shop, s }: { shop: Shop; s: SalesData }) {
                     <tr key={r.name} className="border-t border-line">
                       <td className="py-1.5">{r.name}</td>
                       <td className="py-1.5 text-right font-medium">{r.qty}</td>
+                      {Object.keys(a.inDeals).length > 0 && <td className="py-1.5 text-right text-muted">{a.inDeals[r.name] ?? ""}</td>}
                       <td className="py-1.5 text-right">{money(r.revenue, cur)}</td>
                       <td className="py-1.5 text-right text-muted">{r.margin === null ? "—" : money(r.cost, cur)}</td>
                       <td className="py-1.5 text-right font-medium">{r.margin === null ? "—" : money(r.profit, cur)}</td>
@@ -315,11 +317,12 @@ function overviewWorkbook(a: Analysis, p: Analysis, s: SalesData, shop: Shop): S
   const dishes: Sheet = {
     name: "Dishes",
     rows: [
-      ["Dish", "Sold", "Sales", "Cost", "Profit", "Margin"],
-      ...[...a.dishes.rows].sort((x, y) => y.qty - x.qty).map((r) => [r.name, r.qty, r.revenue, r.margin === null ? null : r.cost, r.margin === null ? null : r.profit, r.margin === null ? "no cost set" : r.margin / 100]),
+      ["Dish", "Sold", "Sales", "Cost", "Profit", "Margin", "Also sold in deals"],
+      ...[...a.dishes.rows].sort((x, y) => y.qty - x.qty).map((r) => [r.name, r.qty, r.revenue, r.margin === null ? null : r.cost, r.margin === null ? null : r.profit, r.margin === null ? "no cost set" : r.margin / 100, a.inDeals[r.name] ?? null]),
+      ...Object.entries(a.inDeals).filter(([n]) => !a.dishes.rows.some((r) => r.name === n)).map(([n, q]) => [n, 0, null, null, null, null, q]),
     ],
-    widths: [28, 8, 14, 14, 14, 10],
-    numFmt: [null, "0", m, m, m, "0%"],
+    widths: [28, 8, 14, 14, 14, 10, 12],
+    numFmt: [null, "0", m, m, m, "0%", "0"],
   };
   const customers: Sheet = {
     name: "Top customers",

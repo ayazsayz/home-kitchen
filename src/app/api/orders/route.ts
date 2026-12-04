@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { currencyOf, money, roundMoney } from "@/lib/format";
 import { normalisePhone, validPhone } from "@/lib/region";
-import { resolveOptions } from "@/lib/options";
+import { isDeal, resolveOptions, type MenuLite } from "@/lib/options";
 import { cardAvailable, startPayment } from "@/lib/payments/service";
 import { checkPromo } from "@/lib/promo-server";
 import { loyaltyStatus } from "@/lib/loyalty-server";
@@ -15,7 +15,7 @@ import { bizDate } from "@/lib/tz";
 import { getAvailability } from "@/lib/data";
 import { withSettingDefaults } from "@/lib/settings";
 import { businessDayEnd, slotKey } from "@/lib/schedule";
-import type { OptionGroup } from "@/lib/types";
+import type { DealConfig, OptionGroup } from "@/lib/types";
 
 type Body = {
   order_type?: "delivery" | "pickup";
@@ -145,9 +145,15 @@ export async function POST(req: Request) {
   const ids = [...new Set(lines.map((l) => l.id))];
   const { data: menu, error: mErr } = await db
     .from("menu_items")
-    .select("id, name, price, available, option_groups, daily_limit, cost")
+    .select("id, name, price, available, option_groups, daily_limit, cost, deal")
     .in("id", ids);
   if (mErr) return bad("Could not load menu", 500);
+  // Deals: look up the dishes inside them
+  let whole: Map<string, MenuLite> | undefined;
+  if ((menu ?? []).some((m) => isDeal(m as { deal?: DealConfig | null }))) {
+    const { data: all } = await db.from("menu_items").select("id, name, price, available, cost");
+    whole = new Map((all ?? []).map((x) => [x.id, { id: x.id, name: x.name, price: Number(x.price), available: x.available, cost: x.cost == null ? null : Number(x.cost) }]));
+  }
 
   const byId = new Map(menu!.map((m) => [m.id, m]));
   // foodpanda prices (only when set on the dish)
@@ -162,8 +168,9 @@ export async function POST(req: Request) {
     if (!m) return bad("An item in your cart no longer exists. Please refresh the menu.");
     if (!m.available && !fp) return bad(`${m.name} is sold out. Please remove it from your cart.`);
     const opts = resolveOptions(
-      { name: m.name, option_groups: (m.option_groups ?? []) as OptionGroup[] },
+      { name: m.name, option_groups: (m.option_groups ?? []) as OptionGroup[], deal: m.deal as DealConfig | null },
       Array.isArray(l.choiceIds) ? l.choiceIds.filter((x) => typeof x === "string") : [],
+      whole,
     );
     if (!opts.ok) return bad(opts.error);
     const base = fpPrice.get(m.id) ?? Number(m.price);
@@ -175,7 +182,9 @@ export async function POST(req: Request) {
       qty: l.qty,
       line_total: round(unit * l.qty),
       options: opts.picked,
-      unit_cost: m.cost == null ? null : Number(m.cost), // for the dish profit report
+      // for the dish profit report (a deal without its own cost: the cost of what's inside)
+      unit_cost: m.cost != null ? Number(m.cost) : opts.partsCost ?? null,
+      ...(opts.parts ? { deal_items: opts.parts } : {}),
     });
   }
 

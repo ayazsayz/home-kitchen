@@ -11,6 +11,7 @@ export default async function Page() {
       settings={{ ...settings, whatsapp_templates: {}, summary_email: "" }}
       categories={menu.categories}
       items={menu.items.filter((i) => i.available).map(({ cost: _c, ...i }) => (void _c, i))}
+      allItems={menu.items.map(({ cost: _c, ...i }) => (void _c, i))}
       zones={zones}
       popular={popular}
     />
