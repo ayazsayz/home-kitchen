@@ -123,6 +123,20 @@ export type OptionGroup = {
   choices: OptionChoice[];
 };
 
+/** A combo deal: what's inside one deal. A slot is a fixed dish, or a choice of dishes the customer picks from. */
+export type DealChoice = { item_id: string; extra: number };
+export type DealSlot = {
+  id: string;
+  /** e.g. "Drink" — shown to the customer for choice slots */
+  label: string;
+  qty: number;
+  /** fixed dish (no choice) */
+  item_id?: string | null;
+  /** customer picks one of these, once per qty */
+  choices?: DealChoice[];
+};
+export type DealConfig = { slots: DealSlot[] };
+
 export type MenuItem = {
   id: string;
   category_id: string | null;
@@ -133,6 +147,8 @@ export type MenuItem = {
   available: boolean;
   sort: number;
   option_groups: OptionGroup[];
+  /** set = this dish is a combo deal */
+  deal?: DealConfig | null;
   daily_limit: number | null;
   cost?: number | null;
   /** price on foodpanda (empty = menu price) */
@@ -161,6 +177,8 @@ export type OrderItem = {
   line_total: number;
   options: PickedOption[];
   unit_cost?: number | null;
+  /** deal: the dishes inside ONE deal (for stock and reports) */
+  deal_items?: { item_id: string; name: string; qty: number }[];
 };
 
 export type Order = {

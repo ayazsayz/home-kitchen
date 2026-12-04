@@ -10,6 +10,8 @@ import { LANGS } from "@/lib/i18n";
 import { fmtQty, recipeCost } from "@/lib/inventory";
 import type { StockItem } from "@/lib/types";
 import OptionGroupsEditor from "./OptionGroupsEditor";
+import DealEditor, { dealProblem } from "./DealEditor";
+import { dealSummary, isDeal, menuLite } from "@/lib/options";
 
 const TAGS: { key: DishTag; label: string }[] = [
   { key: "spicy", label: "🌶️ Spicy" },
@@ -130,6 +132,13 @@ export default function MenuAdmin() {
     setBusy(true);
     setErr("");
     const { id, ...row } = draft;
+    if (row.deal) {
+      const problem = dealProblem(row.deal);
+      if (problem) {
+        setBusy(false);
+        return setErr(problem);
+      }
+    }
     const payload = {
       ...row,
       price: Number(row.price) || 0,
@@ -144,8 +153,20 @@ export default function MenuAdmin() {
         .map((g) => ({ ...g, name: g.name.trim(), choices: g.choices.filter((c) => c.name.trim()) }))
         .filter((g) => g.name && g.choices.length),
     };
+    if (row.deal) {
+      // a deal's cost = the dishes inside (cheapest choice); stock is taken from those dishes
+      const lite = menuLite(items);
+      let c: number | null = 0;
+      for (const sl of row.deal.slots) {
+        const ids = sl.item_id ? [sl.item_id] : (sl.choices ?? []).map((x) => x.item_id);
+        const costs = ids.map((x) => lite.get(x)?.cost).filter((x): x is number => x != null);
+        c = c === null || costs.length < ids.length || !costs.length ? null : c + Math.min(...costs) * Math.max(1, sl.qty);
+      }
+      payload.cost = c;
+      payload.option_groups = [];
+    } else if ("deal" in row) payload.deal = null;
     // With a recipe, the dish cost comes from its ingredients.
-    const lines = recipe.filter((l) => l.stock_item_id && Number(l.qty) > 0).map((l) => ({ stock_item_id: l.stock_item_id, qty: Number(l.qty) }));
+    const lines = row.deal ? [] : recipe.filter((l) => l.stock_item_id && Number(l.qty) > 0).map((l) => ({ stock_item_id: l.stock_item_id, qty: Number(l.qty) }));
     if (lines.length) payload.cost = recipeCost(lines, stock);
     const res = id
       ? await db.from("menu_items").update(payload).eq("id", id).select("id").single()
@@ -210,7 +231,14 @@ export default function MenuAdmin() {
       <section className="space-y-5">
         <div className="flex items-center justify-between">
           <h1 className="text-2xl font-bold">Menu</h1>
-          <button className="btn" onClick={() => { setDraft({ ...EMPTY, category_id: cats[0]?.id ?? null }); setRecipe([]); }}>+ Add dish</button>
+          <div className="flex gap-2">
+            <button className="btn-ghost" onClick={() => {
+              const dealCat = cats.find((c) => /deal|combo/i.test(c.name));
+              setDraft({ ...EMPTY, category_id: dealCat?.id ?? cats[0]?.id ?? null, deal: { slots: [] } });
+              setRecipe([]);
+            }}>+ Add deal</button>
+            <button className="btn" onClick={() => { setDraft({ ...EMPTY, category_id: cats[0]?.id ?? null }); setRecipe([]); }}>+ Add dish</button>
+          </div>
         </div>
 
         {groups.map(({ c, list }) => (
@@ -229,6 +257,7 @@ export default function MenuAdmin() {
                   <button className="min-w-0 flex-1 text-left" onClick={() => { setDraft(i); setRecipe(recipes.filter((r) => r.menu_item_id === i.id).map((r) => ({ key: crypto.randomUUID(), stock_item_id: r.stock_item_id, qty: String(r.qty) }))); }}>
                     <div className="font-medium">{i.name}</div>
                     <div className="truncate text-sm text-muted">
+                      {isDeal(i) && <span className="mr-1 rounded bg-amber-100 px-1.5 text-xs font-semibold text-amber-900">Deal · {dealSummary(i, menuLite(items))}</span>}
                       {i.option_groups.length > 0 && (
                         <span className="mr-1 rounded bg-cream px-1.5 text-xs">{i.option_groups.map((g) => g.name).join(" · ")}</span>
                       )}
@@ -267,7 +296,7 @@ export default function MenuAdmin() {
       {draft && (
         <div className="fixed inset-0 z-30 grid place-items-center bg-black/40 p-4" onClick={() => setDraft(null)}>
           <form onSubmit={save} onClick={(e) => e.stopPropagation()} className="card max-h-[92dvh] w-full max-w-lg space-y-3 overflow-y-auto p-5">
-            <h2 className="text-lg font-bold">{draft.id ? "Edit dish" : "New dish"}</h2>
+            <h2 className="text-lg font-bold">{draft.deal ? (draft.id ? "Edit deal" : "New deal") : draft.id ? "Edit dish" : "New dish"}</h2>
             <div>
               <label className="label">Name</label>
               <input className="input" required value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
@@ -352,7 +381,11 @@ export default function MenuAdmin() {
                 onChange={(e) => setDraft({ ...draft, daily_limit: e.target.value === "" ? null : (e.target.value as unknown as number) })} />
               <p className="mt-1 text-xs text-muted">How many you can make per day. The menu shows &quot;only N left&quot; and marks it sold out at 0. Resets every day.</p>
             </div>
-            <fieldset className="space-y-2 rounded-xl border border-line p-3" data-testid="recipe-editor">
+            {draft.deal && (
+              <DealEditor value={draft.deal} onChange={(deal) => setDraft({ ...draft, deal })} dishes={items.filter((x) => !isDeal(x) && x.id !== draft.id)}
+                categories={cats} price={Number(draft.price) || 0} cur={cur} />
+            )}
+            {!draft.deal && <fieldset className="space-y-2 rounded-xl border border-line p-3" data-testid="recipe-editor">
               <legend className="px-1 text-sm font-semibold">🧾 Recipe — what goes into one portion</legend>
               {stock.length === 0 ? (
                 <p className="text-xs text-muted">Add your ingredients on the <a className="text-brand underline" href="/admin/stock">Stock</a> page first. Then stock goes down automatically when this dish is sold, and its cost is worked out for you.</p>
@@ -391,8 +424,8 @@ export default function MenuAdmin() {
                   })()}
                 </>
               )}
-            </fieldset>
-            <OptionGroupsEditor value={draft.option_groups} onChange={(option_groups) => setDraft({ ...draft, option_groups })} />
+            </fieldset>}
+            {!draft.deal && <OptionGroupsEditor value={draft.option_groups} onChange={(option_groups) => setDraft({ ...draft, option_groups })} />}
             <fieldset>
               <legend className="label">Badges</legend>
               <div className="flex flex-wrap gap-2">

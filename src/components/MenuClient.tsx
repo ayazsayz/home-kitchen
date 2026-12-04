@@ -7,6 +7,8 @@ import type { Category, MenuItem, Settings } from "@/lib/types";
 import type { Availability } from "@/lib/data";
 import { fmtBack, fmtWhen } from "@/lib/schedule";
 import OptionsSheet from "./OptionsSheet";
+import DealSheet from "./DealSheet";
+import { dealAvailable, dealSummary, dealValue, isChoiceSlot, isDeal, menuLite, resolveDeal } from "@/lib/options";
 import LoyaltyCard from "./LoyaltyCard";
 import InstallPrompt from "./InstallPrompt";
 import LastOrderCard from "./LastOrderCard";
@@ -43,11 +45,16 @@ export default function MenuClient({
   const cur = currencyOf(settings);
   const [q, setQ] = useState("");
   const [picking, setPicking] = useState<MenuItem | null>(null);
+  const lite = useMemo(() => menuLite(items), [items]);
+  /** deals: available only when what's inside is */
+  const canHave = (i: MenuItem) => i.available && (!isDeal(i) || dealAvailable(i, lite));
+  const deals = useMemo(() => (q.trim() ? [] : items.filter(isDeal)), [items, q]);
 
   const groups = useMemo(() => {
     const term = q.trim().toLowerCase();
     const hay = (i: MenuItem) => [i.name, i.description ?? "", nameOf(i), descOf(i)].join(" ").toLowerCase();
-    const visible = items.filter((i) => !term || hay(i).includes(term));
+    // deals have their own strip at the top (unless searching)
+    const visible = items.filter((i) => (!term || hay(i).includes(term)) && (term || !isDeal(i)));
     const cats: Category[] = [
       ...categories.map((c) => ({ ...c, name: localize(c.name, c.name_i18n, lang) })),
       { id: "__none", name: t("other"), sort: 9999 },
@@ -58,7 +65,7 @@ export default function MenuClient({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [categories, items, q, lang]);
 
-  const hasOptions = (i: MenuItem) => i.option_groups?.some((g) => g.choices.length > 0);
+  const hasOptions = (i: MenuItem) => (isDeal(i) ? i.deal!.slots.some(isChoiceSlot) : i.option_groups?.some((g) => g.choices.length > 0));
   const simpleLine = (i: MenuItem) => cart.lines.find((l) => l.id === i.id && l.choiceIds.length === 0);
   const best = new Set(bestsellers);
   const badgesOf = (i: MenuItem) => {
@@ -82,7 +89,7 @@ export default function MenuClient({
     const inCart = cart.qtyOfItem(i.id);
     const left = remaining[i.id]; // undefined = no daily limit
     const canAddMore = left === undefined || inCart < left;
-    if (!i.available) return <span className="text-sm text-muted">{t("soldOut")}</span>;
+    if (!canHave(i)) return <span className="text-sm text-muted">{isDeal(i) && i.available ? t("dealSoldOut") : t("soldOut")}</span>;
     if (left === 0 && !line) return <span className="text-end text-sm text-muted">{t("soldOutToday")}</span>;
     if (line)
       return <Stepper full={full} qty={line.qty} max={left} onChange={(n) => cart.setQty(line.key, left === undefined ? n : Math.min(n, left))} />;
@@ -91,7 +98,7 @@ export default function MenuClient({
         <button
           className={`btn py-1.5 ${full ? "w-full" : "px-3"}`}
           disabled={!availability.canOrder || !canAddMore}
-          onClick={() => (withOpts ? setPicking(i) : cart.add({ id: i.id, name: nameOf(i), price: i.price, choiceIds: [], optionLabels: [] }))}
+          onClick={() => (withOpts ? setPicking(i) : cart.add({ id: i.id, name: nameOf(i), price: i.price, choiceIds: [], optionLabels: fixedLabels(i) }))}
         >
           <span aria-hidden>+</span> {t("add")}
         </button>
@@ -99,6 +106,13 @@ export default function MenuClient({
       </div>
     );
   }
+
+  /** a deal without choices: what's inside, shown in the cart */
+  const fixedLabels = (i: MenuItem) => {
+    if (!isDeal(i)) return [];
+    const r = resolveDeal(i, [], lite);
+    return r.ok ? r.picked.map((p) => p.name) : [];
+  };
 
   const stockNote = (i: MenuItem) => {
     const left = remaining[i.id];
@@ -187,8 +201,11 @@ export default function MenuClient({
         </div>
       </header>
 
-      {groups.length > 1 && (
+      {groups.length + (deals.length ? 1 : 0) > 1 && (
         <nav className="sticky top-0 z-10 flex gap-2 overflow-x-auto border-b border-line bg-cream/95 px-4 py-2.5 backdrop-blur">
+          {deals.length > 0 && (
+            <a href="#c-deals" className="shrink-0 rounded-full border border-brand bg-brand px-4 py-1.5 text-sm font-semibold text-white shadow-sm">🔥 {t("deals")}</a>
+          )}
           {groups.map((g) => (
             <a key={g.cat.id} href={`#c-${g.cat.id}`}
               className="shrink-0 rounded-full border border-line bg-paper px-4 py-1.5 text-sm font-semibold shadow-sm hover:border-brand hover:text-brand">
@@ -199,6 +216,32 @@ export default function MenuClient({
       )}
 
       <main className="space-y-8 px-4 pt-5">
+        {deals.length > 0 && (
+          <section id="c-deals" className="scroll-mt-16" data-testid="deals">
+            <h2 className="mb-3 text-xl font-extrabold tracking-tight">🔥 {t("deals")}</h2>
+            <ul className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2">
+              {deals.map((i) => {
+                const save = dealValue(i, lite) - i.price;
+                return (
+                  <li key={i.id} className={`card flex w-[78%] shrink-0 snap-start flex-col overflow-hidden shadow-sm sm:w-[46%] ${!canHave(i) ? "opacity-50" : ""}`} data-testid="deal-card">
+                    <button type="button" className="relative block aspect-square w-full overflow-hidden bg-ink" onClick={() => setPicking(i)} aria-label={nameOf(i)}>
+                      <DishImage item={i} />
+                      {save > 0 && <span className="absolute end-2 top-2 rounded-full bg-amber-400 px-2.5 py-1 text-xs font-extrabold text-ink shadow">{t("saveAmount", { amount: money(save, cur) })}</span>}
+                    </button>
+                    <div className="flex flex-1 flex-col gap-2 p-3">
+                      <button type="button" className="text-start font-extrabold leading-snug" onClick={() => setPicking(i)}>{nameOf(i)}</button>
+                      <p className="text-xs text-muted">{dealSummary(i, lite)}</p>
+                      <div className="mt-auto flex items-center justify-between gap-2">
+                        <span className="text-lg font-extrabold text-brand-dark">{money(i.price, cur)}</span>
+                        {action(i)}
+                      </div>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
         {groups.map((g) => {
           // Categories with photos or descriptions get big picture cards; plain extras (e.g. add-ons) stay a compact list.
           const visual = g.items.some((i) => i.image_url || i.description?.trim());
@@ -288,7 +331,20 @@ export default function MenuClient({
         </a>
       )}
 
-      {picking && (
+      {picking && isDeal(picking) && (
+        <DealSheet
+          item={picking}
+          menu={items}
+          currency={cur}
+          disabled={!canHave(picking) || !availability.canOrder}
+          onClose={() => setPicking(null)}
+          onAdd={(choiceIds, labels, unit, qty) => {
+            cart.add({ id: picking.id, name: nameOf(picking), price: unit, choiceIds, optionLabels: labels }, qty);
+            setPicking(null);
+          }}
+        />
+      )}
+      {picking && !isDeal(picking) && (
         <OptionsSheet
           item={picking}
           currency={cur}

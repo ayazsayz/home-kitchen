@@ -132,6 +132,9 @@ export function analyse(orders: Order[], expenses: Expense[], r: Range, tz: stri
   const known = [...people.values()].filter((p) => !walkins(p));
 
   const profit = dishProfit(sold.flatMap((o) => o.order_items ?? []), costs);
+  // dishes sold inside deals (e.g. 2 Crumbed Chick per Double Trouble)
+  const inDeals: Record<string, number> = {};
+  for (const o of sold) for (const i of o.order_items ?? []) for (const d of i.deal_items ?? []) inDeals[d.name] = (inDeals[d.name] ?? 0) + d.qty * i.qty;
   return {
     kpi: {
       net,
@@ -162,6 +165,7 @@ export function analyse(orders: Order[], expenses: Expense[], r: Range, tz: stri
       top: known.sort((a, b) => b.amount - a.amount).slice(0, 10),
     },
     dishes: profit,
+    inDeals,
     cancelledOrders: cancelled,
   };
 }
