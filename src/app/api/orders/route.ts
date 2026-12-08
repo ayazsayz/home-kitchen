@@ -184,7 +184,7 @@ export async function POST(req: Request) {
       options: opts.picked,
       // for the dish profit report (a deal without its own cost: the cost of what's inside)
       unit_cost: m.cost != null ? Number(m.cost) : opts.partsCost ?? null,
-      ...(opts.parts ? { deal_items: opts.parts } : {}),
+      deal_items: opts.parts ?? [],
     });
   }
 
