@@ -1,0 +1,185 @@
+"use client";
+import { useState } from "react";
+import { supabaseBrowser } from "@/lib/supabase";
+import type { RestaurantRow } from "@/lib/platform";
+
+const STATUSES = ["trial", "active", "overdue", "suspended", "cancelled"] as const;
+const TONE: Record<string, string> = {
+  trial: "bg-sky-100 text-sky-900", active: "bg-green-100 text-green-900", overdue: "bg-amber-100 text-amber-900",
+  suspended: "bg-red-100 text-red-900", cancelled: "bg-gray-200 text-gray-700",
+};
+const slugify = (n: string) => n.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
+const ago = (iso: string | null) => {
+  if (!iso) return "—";
+  const d = Math.floor((Date.now() - Date.parse(iso)) / 86400000);
+  return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
+};
+function password() {
+  const a = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789";
+  const b = new Uint8Array(12);
+  crypto.getRandomValues(b);
+  return [...b].map((x) => a[x % a.length]).join("");
+}
+
+type Form = { name: string; slug: string; country: string; status: string; phone: string; address: string; ownerName: string; ownerEmail: string; ownerPassword: string };
+const EMPTY: Form = { name: "", slug: "", country: "PK", status: "trial", phone: "", address: "", ownerName: "", ownerEmail: "", ownerPassword: "" };
+
+export default function PlatformHome({ email, rows: initial, domain, countries }: { email: string; rows: RestaurantRow[]; domain: string; countries: { code: string; label: string }[] }) {
+  const [rows, setRows] = useState(initial);
+  const [form, setForm] = useState<Form | null>(null);
+  const [slugTouched, setSlugTouched] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [created, setCreated] = useState<(Form & { url: string }) | null>(null);
+
+  const refresh = async () => {
+    const r = await fetch("/api/platform/restaurants").then((x) => x.json()).catch(() => null);
+    if (r?.restaurants) setRows(r.restaurants);
+  };
+
+  async function create(e: React.FormEvent) {
+    e.preventDefault();
+    if (!form) return;
+    setBusy(true);
+    setErr("");
+    const r = await fetch("/api/platform/restaurants", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(form) });
+    const d = await r.json().catch(() => ({}));
+    setBusy(false);
+    if (!r.ok) return setErr(d.error || "Could not create the restaurant");
+    setCreated({ ...form, url: domain ? `https://${form.slug}.${domain}` : "" });
+    setForm(null);
+    refresh();
+  }
+
+  async function setStatus(id: string, status: string) {
+    const r = await fetch(`/api/platform/restaurants/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status }) });
+    if (r.ok) setRows((list) => list.map((x) => (x.id === id ? { ...x, status: status as RestaurantRow["status"] } : x)));
+  }
+
+  const live = rows.filter((r) => r.status === "active" || r.status === "trial" || r.status === "overdue");
+  const f = form;
+  const set = (k: keyof Form, v: string) => f && setForm({ ...f, [k]: v });
+
+  return (
+    <div className="mx-auto max-w-6xl space-y-6 px-4 py-6" data-testid="platform">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold">Platform</h1>
+          <p className="text-sm text-muted">Every restaurant on the system · signed in as {email}</p>
+        </div>
+        <div className="flex gap-2">
+          <button className="btn" onClick={() => { setForm({ ...EMPTY, ownerPassword: password() }); setSlugTouched(false); setCreated(null); setErr(""); }}>+ New restaurant</button>
+          <button className="btn-ghost" onClick={async () => { await supabaseBrowser().auth.signOut(); window.location.href = "/admin/login?next=/platform"; }}>Sign out</button>
+        </div>
+      </header>
+
+      <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[["Restaurants", rows.length], ["Live", live.length], ["On trial", rows.filter((r) => r.status === "trial").length], ["Orders (30 days)", rows.reduce((n, r) => n + r.orders30, 0)]].map(([k, v]) => (
+          <div key={k as string} className="card p-4">
+            <div className="text-sm text-muted">{k}</div>
+            <div className="text-2xl font-bold">{fmt(v as number)}</div>
+          </div>
+        ))}
+      </section>
+
+      {created && (
+        <section className="card space-y-2 border-2 border-ok p-4" data-testid="platform-created">
+          <h2 className="font-bold">✓ {created.name} is ready</h2>
+          <p className="text-sm">Send these to the owner:</p>
+          <pre className="whitespace-pre-wrap rounded-lg bg-cream p-3 text-sm">{`Menu for customers: ${created.url || "(add a web address: set PLATFORM_DOMAIN)"}
+Staff login: ${created.url ? created.url + "/admin" : "/admin"}
+Email: ${created.ownerEmail}
+Password: ${created.ownerPassword}`}</pre>
+          <p className="text-xs text-muted">They should change the password after signing in (Staff → their name).</p>
+        </section>
+      )}
+
+      {f && (
+        <form onSubmit={create} className="card grid gap-3 p-4 sm:grid-cols-2" data-testid="platform-new">
+          <h2 className="font-bold sm:col-span-2">New restaurant</h2>
+          <label className="block">
+            <span className="label">Restaurant name</span>
+            <input id="pf-name" className="input" required value={f.name}
+              onChange={(e) => setForm({ ...f, name: e.target.value, slug: slugTouched ? f.slug : slugify(e.target.value) })} />
+          </label>
+          <label className="block">
+            <span className="label">Web address</span>
+            <div className="flex items-center gap-1">
+              <input id="pf-slug" className="input" required value={f.slug} onChange={(e) => { setSlugTouched(true); set("slug", e.target.value.toLowerCase()); }} />
+              <span className="whitespace-nowrap text-sm text-muted">.{domain || "your-domain"}</span>
+            </div>
+          </label>
+          <label className="block">
+            <span className="label">Country (currency, phone code, time zone)</span>
+            <select id="pf-country" className="input" value={f.country} onChange={(e) => set("country", e.target.value)}>
+              {countries.map((c) => <option key={c.code} value={c.code}>{c.label}</option>)}
+            </select>
+          </label>
+          <label className="block">
+            <span className="label">Status</span>
+            <select id="pf-status" className="input" value={f.status} onChange={(e) => set("status", e.target.value)}>
+              {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+            </select>
+          </label>
+          <label className="block"><span className="label">Phone</span><input id="pf-phone" className="input" value={f.phone} onChange={(e) => set("phone", e.target.value)} /></label>
+          <label className="block"><span className="label">Address</span><input id="pf-address" className="input" value={f.address} onChange={(e) => set("address", e.target.value)} /></label>
+          <h3 className="pt-2 font-semibold sm:col-span-2">Owner login</h3>
+          <label className="block"><span className="label">Owner name</span><input id="pf-owner-name" className="input" required value={f.ownerName} onChange={(e) => set("ownerName", e.target.value)} /></label>
+          <label className="block"><span className="label">Owner email</span><input id="pf-owner-email" type="email" className="input" required value={f.ownerEmail} onChange={(e) => set("ownerEmail", e.target.value)} /></label>
+          <label className="block">
+            <span className="label">Password</span>
+            <div className="flex gap-2">
+              <input id="pf-owner-password" className="input font-mono" required minLength={8} value={f.ownerPassword} onChange={(e) => set("ownerPassword", e.target.value)} />
+              <button type="button" className="btn-ghost" onClick={() => set("ownerPassword", password())}>New</button>
+            </div>
+          </label>
+          {err && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700 sm:col-span-2" role="alert">{err}</p>}
+          <div className="flex gap-2 sm:col-span-2">
+            <button className="btn" disabled={busy}>{busy ? "Creating…" : "Create restaurant"}</button>
+            <button type="button" className="btn-ghost" onClick={() => setForm(null)}>Cancel</button>
+          </div>
+          <p className="text-xs text-muted sm:col-span-2">Creates the restaurant with a Main branch, its settings and the owner&apos;s login. The owner then adds the menu, staff and delivery areas.</p>
+        </form>
+      )}
+
+      <section className="card overflow-x-auto p-0">
+        <table className="w-full text-sm" data-testid="platform-list">
+          <thead className="text-left text-muted">
+            <tr className="border-b border-line">
+              <th className="p-3 font-medium">Restaurant</th>
+              <th className="p-3 font-medium">Status</th>
+              <th className="p-3 font-medium">Owner</th>
+              <th className="p-3 text-right font-medium">Staff</th>
+              <th className="p-3 text-right font-medium">Orders 30d</th>
+              <th className="p-3 text-right font-medium">Sales 30d</th>
+              <th className="p-3 font-medium">Last order</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-line last:border-0" data-testid="platform-row">
+                <td className="p-3">
+                  <div className="font-semibold">{r.name} {r.is_default && <span className="ms-1 rounded bg-cream px-1.5 text-xs text-muted">original</span>}</div>
+                  <div className="text-xs text-muted">{r.slug} · {r.url}</div>
+                </td>
+                <td className="p-3">
+                  <select aria-label={`Status of ${r.name}`} className={`rounded-full px-2 py-1 text-xs font-semibold ${TONE[r.status]}`} value={r.status}
+                    onChange={(e) => { if (e.target.value !== "suspended" || confirm(`Suspend ${r.name}? Their customers can't order until you set them back to active.`)) setStatus(r.id, e.target.value); }}>
+                    {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+                  </select>
+                </td>
+                <td className="p-3">{r.owner || "—"}</td>
+                <td className="p-3 text-right">{r.staff}</td>
+                <td className="p-3 text-right">{fmt(r.orders30)}</td>
+                <td className="p-3 text-right">{r.currency} {fmt(r.sales30)}</td>
+                <td className="p-3">{ago(r.lastOrder)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </section>
+      <p className="text-xs text-muted">Status changes reach the restaurant&apos;s web address within a minute. Suspended or cancelled restaurants can&apos;t take customer orders; their data is never deleted.</p>
+    </div>
+  );
+}

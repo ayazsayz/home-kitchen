@@ -6,11 +6,13 @@ import { RESTAURANT_HEADER, resolveHost } from "@/lib/tenant-resolve";
 /**
  * Every request: works out which restaurant it is for and passes it on in a header the server trusts.
  *  - /admin and /api/admin: the signed-in staff member's restaurant (also: session refresh, login and role checks)
+ *  - /platform and /api/platform: no restaurant (the platform portal); session refresh only
  *  - everything else: the restaurant of the web address (sub-domain, custom domain, or the default restaurant)
  */
 export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
-  const staffArea = path.startsWith("/admin") || path.startsWith("/api/admin");
+  const platformArea = path.startsWith("/platform") || path.startsWith("/api/platform");
+  const staffArea = platformArea || path.startsWith("/admin") || path.startsWith("/api/admin");
   const pending: { name: string; value: string; options?: Parameters<NextResponse["cookies"]["set"]>[2] }[] = [];
 
   const respond = (rid: string | null, res?: NextResponse) => {
@@ -58,6 +60,9 @@ export async function middleware(req: NextRequest) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
+
+  // Platform portal: not tied to a restaurant; pages and APIs check platform_admins themselves.
+  if (platformArea) return respond(null);
 
   // Signed in: the staff row says which restaurant they work for (own row is readable under RLS).
   const { data: staff } = user

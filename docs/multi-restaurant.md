@@ -66,12 +66,50 @@ tagged with `restaurant_id`, and the database security rules keep restaurants ap
 
 For a custom domain, add it in Vercel and insert a row in `restaurant_domains`.
 
+## Platform portal (`/platform`)
+
+For the people who run the platform, not any one restaurant. Access requires a row in `platform_admins`.
+
+**Make yourself a platform admin** (once, in Supabase → SQL Editor): create a login first (Authentication → Users → Add user), then:
+
+```sql
+insert into platform_admins (user_id) select id from auth.users where email = 'you@itechouse.com';
+```
+
+Open `/platform` on any address and sign in. Restaurant owners who open it get "No access", and its APIs return 403.
+
+**What it does today:**
+- **List:** every restaurant with status, owner, staff count, orders and sales for the last 30 days, and last order.
+- **New restaurant:** name, web address (suggested from the name; reserved words like `admin` and `www` are refused), country preset, status, phone and address. Owner name, email and password are generated or typed. In one go it creates the restaurant, its Main branch, its settings and the owner's login. If any part fails, nothing is left half-created. The login details are shown, ready to send to the owner.
+- **Status:** trial / active / overdue / suspended / cancelled. A suspended or cancelled restaurant's customer site shows "not taking orders" within a minute (`TENANT_CACHE_SECONDS`, default 60). Data is never deleted.
+
+| Code | What it is |
+| --- | --- |
+| `src/lib/platform.ts` | Admin check, country presets, `createRestaurant`, `listRestaurants` |
+| `src/app/platform/page.tsx`, `src/components/platform/PlatformHome.tsx` | The portal page |
+| `src/app/api/platform/restaurants` | `GET` list, `POST` create, `PATCH [id]` status / name |
+
+The login page accepts `?next=/platform` (only `/admin…` or `/platform…` paths) to come back after signing in.
+
+## Tests
+
+- `tests/e2e/40-tenant-isolation.test.js`: database security between two restaurants.
+- `tests/e2e/50-tenant-routing.test.js`: the web address picks the restaurant; customer and staff screens stay separate.
+- `tests/e2e/60-platform-onboarding.test.js`:
+  - who can open the portal;
+  - creating a restaurant (and the failure cases);
+  - the new restaurant working at its own address;
+  - suspend and reactivate.
+
 ## Steps
 
 1. **Database:** tables, columns, security rules, per-restaurant order numbers (migration 020). ✅
 2. **Restaurant from the web address + server code per restaurant:**
    - middleware, `requestDb`, the per-restaurant cron, and staff screens scoped;
    - reads and files locked down (migration 021). ✅
-3. **Onboarding:** create a restaurant, its main branch, settings and an owner login from one place (the start of the platform portal).
+3. **Onboarding:** platform portal with restaurant list, "New restaurant" and status changes. ✅
 
-Then Phase 2 (branches in the screens), Phase 3 (platform portal), Phase 4 (billing).
+**Phase 1 is complete.** Next:
+- **Phase 2 — branches in the screens:** branch switcher; per-branch menu prices and availability, stock, hours and delivery areas; staff per branch; reports per branch or combined.
+- **Phase 3 — rest of the portal:** plans and limits, page access per plan, log in as a restaurant (with audit log), usage dashboard, announcements.
+- **Phase 4 — billing:** subscriptions, invoices, payments, overdue handling.

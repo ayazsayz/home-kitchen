@@ -1,0 +1,137 @@
+import "server-only";
+import { supabaseAdmin, supabaseServer } from "./supabase-server";
+
+/** Platform portal (you, running the whole system) — not tied to any one restaurant. */
+
+export type PlatformAdmin = { userId: string; email: string };
+
+/** The signed-in user if they're in platform_admins, else null. */
+export async function currentPlatformAdmin(): Promise<PlatformAdmin | null> {
+  const { data } = await (await supabaseServer()).auth.getUser();
+  if (!data.user) return null;
+  const { data: row } = await supabaseAdmin().from("platform_admins").select("user_id").eq("user_id", data.user.id).maybeSingle();
+  return row ? { userId: data.user.id, email: data.user.email ?? "" } : null;
+}
+
+export const STATUSES = ["trial", "active", "overdue", "suspended", "cancelled"] as const;
+export type Status = (typeof STATUSES)[number];
+
+/** Country presets for a new restaurant (they can change everything later in Settings). */
+export const COUNTRIES: Record<string, { label: string; currency: string; decimals: number; phone: string; tz: string }> = {
+  PK: { label: "Pakistan", currency: "PKR", decimals: 0, phone: "92", tz: "Asia/Karachi" },
+  AE: { label: "United Arab Emirates", currency: "AED", decimals: 2, phone: "971", tz: "Asia/Dubai" },
+  SA: { label: "Saudi Arabia", currency: "SAR", decimals: 2, phone: "966", tz: "Asia/Riyadh" },
+  GB: { label: "United Kingdom", currency: "GBP", decimals: 2, phone: "44", tz: "Europe/London" },
+};
+
+export const SLUG_RE = /^[a-z0-9][a-z0-9-]{1,40}$/;
+/** Addresses that can't be a restaurant's sub-domain. */
+const RESERVED = new Set(["www", "admin", "platform", "api", "app", "mail", "demo", "test", "uat", "help", "support"]);
+
+export function slugify(name: string) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+}
+
+export type NewRestaurant = {
+  name: string;
+  slug: string;
+  country: string;
+  status: Status;
+  phone?: string;
+  address?: string;
+  ownerName: string;
+  ownerEmail: string;
+  ownerPassword: string;
+};
+
+/** Checks the form; returns an error message or null. */
+export function checkNewRestaurant(r: Partial<NewRestaurant>): string | null {
+  if (!r.name?.trim()) return "Enter the restaurant name";
+  if (!r.slug || !SLUG_RE.test(r.slug)) return "Web address: 2–41 lowercase letters, numbers or dashes";
+  if (RESERVED.has(r.slug)) return `"${r.slug}" is reserved — choose another web address`;
+  if (!r.country || !COUNTRIES[r.country]) return "Choose the country";
+  if (!r.status || !STATUSES.includes(r.status)) return "Choose a status";
+  if (!r.ownerName?.trim()) return "Enter the owner's name";
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(r.ownerEmail ?? "")) return "Enter the owner's email (it's their login)";
+  if ((r.ownerPassword ?? "").length < 8) return "Owner password must be at least 8 characters";
+  return null;
+}
+
+/**
+ * Creates a restaurant ready to use: the restaurant, its main branch, its settings and an owner login.
+ * If any part fails, everything already created is removed again.
+ */
+export async function createRestaurant(r: NewRestaurant): Promise<{ id: string } | { error: string }> {
+  const db = supabaseAdmin();
+  const c = COUNTRIES[r.country];
+  const email = r.ownerEmail.trim().toLowerCase();
+
+  const { data: taken } = await db.from("restaurants").select("id").eq("slug", r.slug).maybeSingle();
+  if (taken) return { error: `The web address "${r.slug}" is already used` };
+
+  const { data: rest, error: rErr } = await db.from("restaurants").insert({ slug: r.slug, name: r.name.trim(), status: r.status }).select("id").single();
+  if (rErr || !rest) return { error: rErr?.message || "Could not create the restaurant" };
+  const rid = rest.id as string;
+  let userId: string | null = null;
+  const undo = async (msg: string) => {
+    await db.from("restaurants").delete().eq("id", rid); // branches, settings, staff go with it
+    if (userId) await db.auth.admin.deleteUser(userId).catch(() => {});
+    return { error: msg };
+  };
+
+  const b = await db.from("branches").insert({ restaurant_id: rid, name: "Main", slug: "main", is_main: true, address: r.address?.trim() ?? "", phone: r.phone?.trim() ?? "" });
+  if (b.error) return undo("Could not create the branch");
+
+  const s = await db.from("settings").insert({
+    restaurant_id: rid, name: r.name.trim(), phone: r.phone?.trim() ?? "", address: r.address?.trim() ?? "",
+    currency: c.currency, currency_symbol: c.currency === "PKR" ? "Rs" : c.currency, currency_decimals: c.decimals,
+    country: r.country, phone_country_code: c.phone, timezone: c.tz, is_open: true, auto_hours: false,
+  });
+  if (s.error) return undo("Could not create the settings");
+
+  const { data: u, error: uErr } = await db.auth.admin.createUser({ email, password: r.ownerPassword, email_confirm: true, user_metadata: { name: r.ownerName.trim() } });
+  if (uErr || !u.user) return undo(/already|exists|registered/i.test(uErr?.message ?? "") ? "That email already has a login" : uErr?.message || "Could not create the owner login");
+  userId = u.user.id;
+
+  const st = await db.from("staff").insert({ user_id: userId, name: r.ownerName.trim(), email, role: "owner", active: true, restaurant_id: rid });
+  if (st.error) return undo("Could not save the owner");
+  return { id: rid };
+}
+
+export type RestaurantRow = {
+  id: string; slug: string; name: string; status: Status; is_default: boolean; created_at: string;
+  owner: string; staff: number; orders30: number; sales30: number; lastOrder: string | null; currency: string; url: string;
+};
+
+/** All restaurants with a few numbers for the portal list. */
+export async function listRestaurants(): Promise<RestaurantRow[]> {
+  const db = supabaseAdmin();
+  const since = new Date(Date.now() - 30 * 86400000).toISOString();
+  const [{ data: rs }, { data: staff }, { data: orders }, { data: settings }] = await Promise.all([
+    db.from("restaurants").select("id, slug, name, status, is_default, created_at").order("created_at"),
+    db.from("staff").select("restaurant_id, role, email, active"),
+    db.from("orders").select("restaurant_id, total, created_at, status").gte("created_at", since).neq("status", "rejected").limit(100000),
+    db.from("settings").select("restaurant_id, currency"),
+  ]);
+  return (rs ?? []).map((r) => {
+    const mine = (orders ?? []).filter((o) => o.restaurant_id === r.id);
+    const team = (staff ?? []).filter((s) => s.restaurant_id === r.id && s.active);
+    return {
+      ...r,
+      owner: team.find((s) => s.role === "owner")?.email ?? "",
+      staff: team.length,
+      orders30: mine.length,
+      sales30: mine.reduce((n, o) => n + Number(o.total || 0), 0),
+      lastOrder: mine.reduce<string | null>((m, o) => (!m || o.created_at > m ? o.created_at : m), null),
+      currency: (settings ?? []).find((x) => x.restaurant_id === r.id)?.currency ?? "",
+      url: restaurantUrl(r.slug, r.is_default),
+    } as RestaurantRow;
+  });
+}
+
+/** Where a restaurant's customers order (needs PLATFORM_DOMAIN for sub-domains). */
+export function restaurantUrl(slug: string, isDefault: boolean) {
+  const d = (process.env.PLATFORM_DOMAIN || "").split(",")[0]?.trim();
+  if (d) return `https://${slug}.${d}`;
+  return isDefault ? "(today's address)" : "set PLATFORM_DOMAIN to give it a web address";
+}

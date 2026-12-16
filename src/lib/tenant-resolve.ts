@@ -6,7 +6,8 @@
  */
 export type Resolved = { id: string; slug: string; status: string } | null;
 
-const TTL = 60_000;
+/** How long an address → restaurant answer is remembered (TENANT_CACHE_SECONDS, default 60). */
+const TTL = Number(process.env.TENANT_CACHE_SECONDS ?? 60) * 1000;
 const cache = new Map<string, { at: number; value: Resolved }>();
 const url = () => process.env.SUPABASE_INTERNAL_URL || process.env.NEXT_PUBLIC_SUPABASE_URL!;
 
