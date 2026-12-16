@@ -8,7 +8,7 @@ const REST = Number(process.env.PGRST_PORT || 3001);
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 const jwt = (p) => { const h = b64({ alg: "HS256", typ: "JWT" }), b = b64(p); return `${h}.${b}.${crypto.createHmac("sha256", SECRET).update(`${h}.${b}`).digest("base64url")}`; };
 const decode = (t) => { try { return JSON.parse(Buffer.from(t.split(".")[1], "base64url")); } catch { return null; } };
-const sql = (q) => execSync(`psql -tAc "${q.replace(/"/g, '\\"')}"`).toString().trim();
+const sql = (q) => execSync(`psql -qtAc "${q.replace(/"/g, '\\"')}"`).toString().trim();
 const userObj = (id, email) => ({ id, aud: "authenticated", role: "authenticated", email, app_metadata: { provider: "email" }, user_metadata: {}, created_at: new Date().toISOString() });
 const session = (id, email) => {
   const now = Math.floor(Date.now() / 1000);
@@ -45,6 +45,26 @@ const server = http.createServer((req, res) => {
       return send(res, 200, userObj(c.sub, c.email));
     }
     if (url.pathname === "/auth/v1/logout") return send(res, 204);
+    // service-role user admin (create / delete / update password) — enough for staff and onboarding
+    if (url.pathname.startsWith("/auth/v1/admin/users")) {
+      const role = decode(String(req.headers.authorization || "").replace(/^Bearer /, ""))?.role;
+      if (role !== "service_role") return send(res, 403, { msg: "service role only" });
+      const id = url.pathname.split("/")[5];
+      const q = (v) => String(v ?? "").replace(/'/g, "''");
+      if (req.method === "POST" && !id) {
+        const b = JSON.parse(raw || "{}");
+        if (sql(`select count(*) from auth.users where lower(email) = lower('${q(b.email)}')`) !== "0")
+          return send(res, 422, { code: 422, error_code: "email_exists", msg: "A user with this email address has already been registered" });
+        const newId = sql(`insert into auth.users (email, encrypted_password) values (lower('${q(b.email)}'), '${q(b.password)}') returning id`).split("\n")[0];
+        return send(res, 200, userObj(newId, String(b.email).toLowerCase()));
+      }
+      if (req.method === "DELETE" && id) { sql(`delete from auth.users where id = '${q(id)}'`); return send(res, 200, {}); }
+      if (req.method === "PUT" && id) {
+        const b = JSON.parse(raw || "{}");
+        if (b.password) sql(`update auth.users set encrypted_password = '${q(b.password)}' where id = '${q(id)}'`);
+        return send(res, 200, userObj(id, sql(`select email from auth.users where id = '${q(id)}'`)));
+      }
+    }
     send(res, 404, { message: "not here" });
   });
 });

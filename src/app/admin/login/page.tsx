@@ -17,7 +17,9 @@ export default function Login() {
       setError(error.message);
       setBusy(false);
     } else {
-      window.location.href = "/admin";
+      // back to where they were going (only paths on this site)
+      const next = new URLSearchParams(window.location.search).get("next") || "";
+      window.location.href = /^\/(admin|platform)(\/|$)/.test(next) ? next : "/admin";
     }
   }
 
