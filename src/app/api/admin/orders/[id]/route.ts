@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { currentStaff } from "@/lib/require-staff";
-import { supabaseAdmin } from "@/lib/supabase-server";
+import { requestDb } from "@/lib/tenant";
 import { getOrder, getSettings } from "@/lib/data";
 import { currencyOf, normalise, roundMoney } from "@/lib/format";
 import { isDeal, resolveOptions, type MenuLite } from "@/lib/options";
@@ -26,7 +26,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const order = await getOrder(id);
   if (!order) return bad("Order not found", 404);
   const body = (await req.json().catch(() => ({}))) as Body;
-  const db = supabaseAdmin();
+  const db = await requestDb();
 
   if (body.action === "cancel") {
     if (!OPEN.includes(order.status)) return bad("Only open orders can be cancelled");

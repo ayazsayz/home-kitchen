@@ -17,7 +17,7 @@ export function clientHash(req: Request) {
  * Refuses orders from blocked numbers and bursts of orders from one number or device.
  * Returns { error, status } when the order must be refused, plus whether it's this number's first order.
  */
-export async function screenOrder(db: SupabaseClient, phone: string, hash: string, limits: { phone: number; device: number; ignoreBlock?: boolean }) {
+export async function screenOrder(db: Pick<SupabaseClient, "from">, phone: string, hash: string, limits: { phone: number; device: number; ignoreBlock?: boolean }) {
   const since = new Date(Date.now() - WINDOW_MIN * 60000).toISOString();
   const [blocked, recentPhone, recentDevice, earlier] = await Promise.all([
     db.from("blocked_phones").select("phone").eq("phone", phone).maybeSingle(),

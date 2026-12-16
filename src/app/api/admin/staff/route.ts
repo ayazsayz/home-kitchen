@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase-server";
+import { requestDb } from "@/lib/tenant";
 import { currentStaff } from "@/lib/require-staff";
 import { isRole } from "@/lib/roles";
 
@@ -11,7 +11,7 @@ async function ownerOnly() {
 }
 
 async function activeOwners(exceptUserId?: string) {
-  let q = supabaseAdmin().from("staff").select("user_id", { count: "exact", head: true }).eq("role", "owner").eq("active", true);
+  let q = (await requestDb()).from("staff").select("user_id", { count: "exact", head: true }).eq("role", "owner").eq("active", true);
   if (exceptUserId) q = q.neq("user_id", exceptUserId);
   const { count } = await q;
   return count ?? 0;
@@ -29,7 +29,7 @@ export async function POST(req: Request) {
   if (password.length < 8) return bad("Password must be at least 8 characters");
   if (!isRole(b.role)) return bad("Choose a role");
 
-  const db = supabaseAdmin();
+  const db = await requestDb();
   const { data, error } = await db.auth.admin.createUser({ email, password, email_confirm: true, user_metadata: { name } });
   if (error || !data.user) {
     return bad(/already|exists|registered/i.test(error?.message ?? "") ? "That email already has a login" : error?.message || "Could not create login");
@@ -48,7 +48,7 @@ export async function PATCH(req: Request) {
   if (!me) return bad("Only the owner can change staff", 403);
   const b = await req.json().catch(() => ({}));
   const userId = String(b.user_id ?? "");
-  const db = supabaseAdmin();
+  const db = await requestDb();
   const { data: target } = await db.from("staff").select("*").eq("user_id", userId).maybeSingle();
   if (!target) return bad("Staff member not found", 404);
 

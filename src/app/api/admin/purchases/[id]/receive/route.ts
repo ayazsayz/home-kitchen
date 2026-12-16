@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { currentStaff } from "@/lib/require-staff";
-import { supabaseAdmin } from "@/lib/supabase-server";
+import { requestDb } from "@/lib/tenant";
 import { getSettings } from "@/lib/data";
 import { normalise, roundMoney } from "@/lib/format";
 import { fmtQty, newAvgCost, recipeCost } from "@/lib/inventory";
@@ -26,7 +26,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!me || !["owner", "manager"].includes(me.role)) return bad("Not allowed", 401);
   const { id } = await params;
   const b = (await req.json().catch(() => ({}))) as Body;
-  const db = supabaseAdmin();
+  const db = await requestDb();
   const s = await getSettings();
 
   const { data: p } = await db.from("purchases").select("*, purchase_lines(*)").eq("id", id).maybeSingle();

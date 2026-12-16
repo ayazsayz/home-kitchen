@@ -11,6 +11,7 @@ import { withSettingDefaults } from "@/lib/settings";
 import type { Role } from "@/lib/roles";
 import type { Order, Settings } from "@/lib/types";
 import { CashPanel, useDriverCash } from "./CashHandovers";
+import { clientRestaurantId } from "@/lib/restaurant-client";
 
 /**
  * Phone screen for delivery drivers: pick up ready orders, open the map, call/WhatsApp the
@@ -25,7 +26,7 @@ export default function DriverBoard({ role, userId, name }: { role: Role; userId
   const isDriver = role === "driver";
 
   const load = useCallback(async () => {
-    const { data: st } = await db.from("settings").select("*").eq("id", 1).single();
+    const { data: st } = await db.from("settings").select("*").eq("restaurant_id", clientRestaurantId()).single();
     const s = st ? withSettingDefaults(normalise(st)) : null;
     if (s) setSettings(s);
     const h = businessDayEnd(s);

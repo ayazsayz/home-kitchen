@@ -1,5 +1,5 @@
 import "server-only";
-import { supabaseAdmin } from "./supabase-server";
+import { requestDb } from "./tenant";
 import { currencyOf, money, roundMoney } from "./format";
 import { addDays, bizEndIso, bizStartIso, zoned } from "./tz";
 import { businessDayEnd } from "./schedule";
@@ -25,7 +25,7 @@ export type DailySummary = {
 };
 
 async function totalsFor(day: string, tz: string, h: number) {
-  const { data } = await supabaseAdmin()
+  const { data } = await (await requestDb())
     .from("orders")
     .select("*, order_items(name, qty)")
     .gte("created_at", bizStartIso(day, tz, h))
@@ -39,7 +39,7 @@ export async function buildSummary(day: string, s: Settings): Promise<DailySumma
   const tz = s.timezone;
   const h = businessDayEnd(s);
   const r = (n: number) => roundMoney(n, 3);
-  const db = supabaseAdmin();
+  const db = await requestDb();
   const [rows, prev, exp] = await Promise.all([
     totalsFor(day, tz, h),
     totalsFor(addDays(day, -7), tz, h),

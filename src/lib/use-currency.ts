@@ -4,6 +4,7 @@ import { supabaseBrowser } from "./supabase";
 import { currencyOf, type Currency } from "./format";
 import { DEFAULT_TZ, validTz } from "./tz";
 import { businessDayEnd } from "./schedule";
+import { clientRestaurantId } from "@/lib/restaurant-client";
 
 type Shop = { cur: Currency; tz: string; dayEnd: number; ready: boolean };
 const FALLBACK: Shop = { cur: { code: "AED", symbol: "AED", decimals: 2 }, tz: DEFAULT_TZ, dayEnd: 0, ready: false };
@@ -15,7 +16,7 @@ export function useShop(): Shop {
     supabaseBrowser()
       .from("settings")
       .select("*")
-      .eq("id", 1)
+      .eq("restaurant_id", clientRestaurantId())
       .single()
       .then(({ data }) => data && setShop({ cur: currencyOf(data), tz: validTz(data.timezone), dayEnd: businessDayEnd(data), ready: true }));
   }, []);

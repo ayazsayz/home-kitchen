@@ -7,6 +7,7 @@ import { currencyOf, money, normalise, roundMoney, type Currency } from "@/lib/f
 import { DEFAULT_EXPENSE_CATEGORIES } from "@/lib/settings";
 import { DEFAULT_TZ, addDays, dayEndIso, dayStartIso, todayIn, validTz } from "@/lib/tz";
 import type { Expense, ExpensePaidWith, Order } from "@/lib/types";
+import { clientRestaurantId } from "@/lib/restaurant-client";
 
 // ---------- Calendar helpers (shop time zone) ----------
 let SHOP_TZ = DEFAULT_TZ; // set from settings on load
@@ -64,7 +65,7 @@ export default function ExpensesPage() {
   const range = rangeFor(rangeKey, custom);
 
   useEffect(() => {
-    db.from("settings").select("*").eq("id", 1).single().then(({ data }) => {
+    db.from("settings").select("*").eq("restaurant_id", clientRestaurantId()).single().then(({ data }) => {
       if (!data) return;
       setCur(currencyOf(data));
       SHOP_TZ = validTz(data.timezone);
@@ -120,7 +121,7 @@ export default function ExpensesPage() {
     if (draft.file) {
       const file = await shrinkImage(draft.file, IMAGE_SIZES.receipt, { quality: 0.8 });
       const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
-      const path = `${draft.spent_on.slice(0, 7)}/${uid()}.${ext}`;
+      const path = `${clientRestaurantId()}/${draft.spent_on.slice(0, 7)}/${uid()}.${ext}`;
       const up = await db.storage.from("receipts").upload(path, file, { contentType: file.type });
       if (up.error) {
         setBusy(false);
@@ -174,7 +175,7 @@ export default function ExpensesPage() {
   async function saveCategories() {
     const list = [...new Set((editingCats ?? "").split("\n").map((x) => x.trim()).filter(Boolean))].slice(0, 40);
     if (!list.length) return;
-    await db.from("settings").update({ expense_categories: list }).eq("id", 1);
+    await db.from("settings").update({ expense_categories: list }).eq("restaurant_id", clientRestaurantId());
     setCategories(list);
     if (!list.includes(draft.category)) setDraft((d) => ({ ...d, category: list[0] }));
     setEditingCats(null);

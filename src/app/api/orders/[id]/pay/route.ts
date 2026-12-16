@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { supabaseAdmin } from "@/lib/supabase-server";
+import { requestDb } from "@/lib/tenant";
 import { cardAvailable, startPayment, syncPayment } from "@/lib/payments/service";
 
 /**
@@ -11,7 +11,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const { id } = await params;
   if (!/^[0-9a-f-]{36}$/i.test(id)) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const { method } = await req.json().catch(() => ({ method: "" }));
-  const db = supabaseAdmin();
+  const db = await requestDb();
 
   // If it was actually paid in the meantime, don't change anything.
   await syncPayment(id);
@@ -35,7 +35,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     return NextResponse.json({ ok: true });
   }
 
-  const { data: settings } = await db.from("settings").select("card_enabled").eq("id", 1).single();
+  const { data: settings } = await db.from("settings").select("card_enabled").single();
   if (!settings || !cardAvailable(settings)) {
     return NextResponse.json({ error: "Card payment is not available right now" }, { status: 400 });
   }

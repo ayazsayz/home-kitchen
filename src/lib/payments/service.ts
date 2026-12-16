@@ -16,10 +16,11 @@ export async function startPayment(orderId: string, origin: string): Promise<str
   const provider = getProvider();
   if (!provider) throw new Error("Card payments are not set up");
   const db = supabaseAdmin();
-  const [{ data: order }, { data: settings }] = await Promise.all([
-    db.from("orders").select("id, order_no, total, status").eq("id", orderId).single(),
-    db.from("settings").select("name, currency").eq("id", 1).single(),
-  ]);
+  // payments are found by order id / payment ref (unique across restaurants); the shop details come from the order's restaurant
+  const { data: order } = await db.from("orders").select("id, order_no, total, status, restaurant_id").eq("id", orderId).single();
+  const { data: settings } = order
+    ? await db.from("settings").select("name, currency").eq("restaurant_id", order.restaurant_id).single()
+    : { data: null };
   if (!order || order.status !== "pending_payment") throw new Error("This order can't be paid online");
 
   const back = `${origin}/order/${order.id}`;

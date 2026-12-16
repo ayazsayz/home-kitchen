@@ -1,10 +1,42 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { canOpen, homeFor, isRole } from "@/lib/roles";
+import { RESTAURANT_HEADER, resolveHost } from "@/lib/tenant-resolve";
 
-/** Protects /admin: refreshes the Supabase session, sends signed-out users to login and keeps each role to its pages. */
+/**
+ * Every request: works out which restaurant it is for and passes it on in a header the server trusts.
+ *  - /admin and /api/admin: the signed-in staff member's restaurant (also: session refresh, login and role checks)
+ *  - everything else: the restaurant of the web address (sub-domain, custom domain, or the default restaurant)
+ */
 export async function middleware(req: NextRequest) {
-  let res = NextResponse.next({ request: req });
+  const path = req.nextUrl.pathname;
+  const staffArea = path.startsWith("/admin") || path.startsWith("/api/admin");
+  const pending: { name: string; value: string; options?: Parameters<NextResponse["cookies"]["set"]>[2] }[] = [];
+
+  const respond = (rid: string | null, res?: NextResponse) => {
+    if (!res) {
+      const h = new Headers(req.headers);
+      h.delete(RESTAURANT_HEADER); // never trust one sent by the browser
+      if (rid) h.set(RESTAURANT_HEADER, rid);
+      res = NextResponse.next({ request: { headers: h } });
+    }
+    pending.forEach(({ name, value, options }) => res!.cookies.set(name, value, options));
+    return res;
+  };
+
+  if (!staffArea) {
+    let r;
+    try {
+      r = await resolveHost(req.headers.get("x-forwarded-host") || req.headers.get("host") || "");
+    } catch {
+      return new NextResponse("Service temporarily unavailable — please try again in a moment.", { status: 503 });
+    }
+    if (!r) return new NextResponse("Restaurant not found.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+    if ((r.status === "suspended" || r.status === "cancelled") && !path.startsWith("/api/")) {
+      return new NextResponse("This restaurant isn't taking orders online right now.", { status: 503, headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
+    return respond(r.id);
+  }
 
   const supabase = createServerClient(
     process.env.SUPABASE_INTERNAL_URL || process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -14,9 +46,10 @@ export async function middleware(req: NextRequest) {
       cookies: {
         getAll: () => req.cookies.getAll(),
         setAll: (list) => {
-          list.forEach(({ name, value }) => req.cookies.set(name, value));
-          res = NextResponse.next({ request: req });
-          list.forEach(({ name, value, options }) => res.cookies.set(name, value, options));
+          list.forEach(({ name, value, options }) => {
+            req.cookies.set(name, value);
+            pending.push({ name, value, options });
+          });
         },
       },
     },
@@ -26,23 +59,31 @@ export async function middleware(req: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  const path = req.nextUrl.pathname;
+  // Signed in: the staff row says which restaurant they work for (own row is readable under RLS).
+  const { data: staff } = user
+    ? await supabase.from("staff").select("role, active, restaurant_id").eq("user_id", user.id).maybeSingle()
+    : { data: null };
+  const role = staff?.active && isRole(staff.role) ? staff.role : null;
+  const rid = role ? (staff!.restaurant_id as string) : null;
+
+  // APIs check permissions themselves; they just need to know the restaurant.
+  if (path.startsWith("/api/")) return respond(rid);
+
   const go = (to: string) => {
     const url = req.nextUrl.clone();
     url.pathname = to;
     url.search = "";
-    return NextResponse.redirect(url);
+    return respond(null, NextResponse.redirect(url));
   };
   const isLogin = path === "/admin/login";
-  if (!user) return isLogin ? res : go("/admin/login");
-
-  // Signed in: check the staff role (own row is readable under RLS).
-  const { data: staff } = await supabase.from("staff").select("role, active").eq("user_id", user.id).maybeSingle();
-  const role = staff?.active && isRole(staff.role) ? staff.role : null;
-  if (!role) return path === "/admin/no-access" ? res : go("/admin/no-access");
+  if (!user) return isLogin ? respond(null) : go("/admin/login");
+  if (!role) return path === "/admin/no-access" ? respond(null) : go("/admin/no-access");
   if (isLogin || path === "/admin/no-access") return go(homeFor(role));
   if (!canOpen(role, path)) return go(homeFor(role));
-  return res;
+  return respond(rid);
 }
 
-export const config = { matcher: ["/admin/:path*"] };
+export const config = {
+  // everything except Next's own files and static assets
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:png|jpg|jpeg|gif|svg|webp|ico|css|js|txt|xml)$).*)"],
+};

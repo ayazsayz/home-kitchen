@@ -8,6 +8,7 @@ import type { Order } from "@/lib/types";
 import Overview from "./Overview";
 import Closing from "./Closing";
 import OrdersSearch from "./OrdersSearch";
+import { clientRestaurantId } from "@/lib/restaurant-client";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -68,10 +69,10 @@ export default function SalesDashboard() {
   const [costs, setCosts] = useState<Record<string, number | null>>({});
   const [fpCommission, setFpCommission] = useState(0);
   useEffect(() => {
-    db.from("settings").select("*").eq("id", 1).single().then(({ data }) => setFpCommission(Number(data?.foodpanda_commission) || 0));
+    db.from("settings").select("*").eq("restaurant_id", clientRestaurantId()).single().then(({ data }) => setFpCommission(Number(data?.foodpanda_commission) || 0));
   }, [db]);
   useEffect(() => {
-    db.from("menu_items").select("id, cost").then(({ data }) =>
+    db.from("menu_items").select("id, cost").eq("restaurant_id", clientRestaurantId()).then(({ data }) =>
       setCosts(Object.fromEntries((data ?? []).map((m) => [m.id, m.cost == null ? null : Number(m.cost)]))),
     );
   }, [db]);

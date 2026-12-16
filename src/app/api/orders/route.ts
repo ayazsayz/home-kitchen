@@ -3,7 +3,7 @@ import { clientHash, screenOrder } from "@/lib/safety";
 import { currentStaff } from "@/lib/require-staff";
 import { NextResponse } from "next/server";
 import { features } from "@/lib/mode";
-import { supabaseAdmin } from "@/lib/supabase-server";
+import { requestDb } from "@/lib/tenant";
 import { currencyOf, money, roundMoney } from "@/lib/format";
 import { normalisePhone, validPhone } from "@/lib/region";
 import { isDeal, resolveOptions, type MenuLite } from "@/lib/options";
@@ -85,7 +85,8 @@ export async function POST(req: Request) {
   if (source !== "web" && (!staff || !["owner", "manager", "cook"].includes(staff.role))) return bad("Please sign in as staff", 401);
   if (source === "web" && !features().customerSite) return bad("Online ordering is switched off in this install", 403);
 
-  const db = supabaseAdmin();
+  const db = await requestDb();
+  if (staff && staff.restaurantId !== db.rid) return bad("This login belongs to another restaurant", 403);
 
   // ----- offline orders & double-send guard (staff only) -----
   const ref = staff && typeof body.client_ref === "string" && UUID.test(body.client_ref) ? body.client_ref.toLowerCase() : null;
@@ -105,7 +106,7 @@ export async function POST(req: Request) {
     if (dup) return bad(`foodpanda order ${fpRef} is already in (our order #${dup.order_no}).`, 409);
   }
 
-  const { data: settingsRow, error: sErr } = await db.from("settings").select("*").eq("id", 1).single();
+  const { data: settingsRow, error: sErr } = await db.from("settings").select("*").single();
   if (sErr || !settingsRow) return bad("Restaurant not configured", 500);
   const settings = withSettingDefaults(settingsRow);
   const cur = currencyOf(settings);

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase";
 import { normalise } from "@/lib/format";
 import type { DeliveryZone } from "@/lib/types";
+import { clientRestaurantId } from "@/lib/restaurant-client";
 
 type Row = Omit<DeliveryZone, "id"> & { id?: string; dirty?: boolean };
 
@@ -14,7 +15,7 @@ export default function ZonesEditor() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    const { data } = await db.from("delivery_zones").select("*").order("sort");
+    const { data } = await db.from("delivery_zones").select("*").eq("restaurant_id", clientRestaurantId()).order("sort");
     setRows((data ?? []).map((z) => normalise(z) as DeliveryZone));
   }, [db]);
   useEffect(() => {

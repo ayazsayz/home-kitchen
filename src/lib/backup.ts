@@ -1,6 +1,6 @@
 import "server-only";
 import { strToU8, zipSync } from "fflate";
-import { supabaseAdmin } from "./supabase-server";
+import { CHILD_TABLES, requestDb } from "./tenant";
 import type { Settings } from "./types";
 
 /** Tables included in the backup (each becomes a CSV you can open in Excel / Google Sheets). */
@@ -22,12 +22,13 @@ function csv(rows: Record<string, unknown>[]) {
 }
 
 async function all(table: string) {
-  const db = supabaseAdmin();
+  const db = await requestDb();
   const out: Record<string, unknown>[] = [];
   for (let from = 0; from < 200000; from += 1000) {
     const { data, error } = await db.from(table).select("*").range(from, from + 999);
     if (error) break; // table missing on an older database: skip it
-    out.push(...(data ?? []));
+    const parent = CHILD_TABLES[table];
+    out.push(...(data ?? []).map((r: Record<string, unknown>) => { if (parent) delete r[parent]; return r; }));
     if (!data || data.length < 1000) break;
   }
   return out;
@@ -42,7 +43,7 @@ export async function buildBackup(s: Settings): Promise<{ zip: Uint8Array; filen
     counts[t] = rows.length;
     files[`${t}.csv`] = strToU8(csv(rows));
   }
-  const { data: settings } = await supabaseAdmin().from("settings").select("*").eq("id", 1).single();
+  const { data: settings } = await (await requestDb()).from("settings").select("*").single();
   files["settings.json"] = strToU8(JSON.stringify(settings ?? {}, null, 2));
   const day = new Date().toLocaleDateString("en-CA", { timeZone: s.timezone });
   files["README.txt"] = strToU8(

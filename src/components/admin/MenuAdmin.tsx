@@ -13,6 +13,7 @@ import type { StockItem } from "@/lib/types";
 import OptionGroupsEditor from "./OptionGroupsEditor";
 import DealEditor, { dealProblem } from "./DealEditor";
 import { dealSummary, isDeal, menuLite } from "@/lib/options";
+import { clientRestaurantId } from "@/lib/restaurant-client";
 
 const TAGS: { key: DishTag; label: string }[] = [
   { key: "spicy", label: "🌶️ Spicy" },
@@ -44,9 +45,9 @@ export default function MenuAdmin() {
 
   const load = useCallback(async () => {
     const [c, i, st] = await Promise.all([
-      db.from("categories").select("*").order("sort"),
-      db.from("menu_items").select("*").order("sort"),
-      db.from("settings").select("languages").eq("id", 1).single(),
+      db.from("categories").select("*").eq("restaurant_id", clientRestaurantId()).order("sort"),
+      db.from("menu_items").select("*").eq("restaurant_id", clientRestaurantId()).order("sort"),
+      db.from("settings").select("languages").eq("restaurant_id", clientRestaurantId()).single(),
     ]);
     setLangs(((st.data?.languages ?? []) as Lang[]).filter((l) => l === "ar" || l === "ur"));
     const [si, rl] = await Promise.all([db.from("stock_items").select("*").eq("active", true).order("name"), db.from("recipe_lines").select("*")]);
@@ -119,7 +120,7 @@ export default function MenuAdmin() {
     setErr("");
     const file = await shrinkImage(original, IMAGE_SIZES.dish);
     const ext = file.name.split(".").pop() || "jpg";
-    const path = `${uid()}.${ext}`;
+    const path = `${clientRestaurantId()}/${uid()}.${ext}`;
     const { error } = await db.storage.from("menu").upload(path, file, { cacheControl: "31536000", contentType: file.type });
     setBusy(false);
     if (error) return setErr(error.message);
