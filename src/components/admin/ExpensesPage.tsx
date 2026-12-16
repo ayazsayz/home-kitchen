@@ -1,5 +1,6 @@
 "use client";
 import { IMAGE_SIZES, shrinkImage } from "@/lib/image";
+import { uid } from "@/lib/uid";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase";
 import { currencyOf, money, normalise, roundMoney, type Currency } from "@/lib/format";
@@ -119,7 +120,7 @@ export default function ExpensesPage() {
     if (draft.file) {
       const file = await shrinkImage(draft.file, IMAGE_SIZES.receipt, { quality: 0.8 });
       const ext = (file.name.split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g, "");
-      const path = `${draft.spent_on.slice(0, 7)}/${crypto.randomUUID()}.${ext}`;
+      const path = `${draft.spent_on.slice(0, 7)}/${uid()}.${ext}`;
       const up = await db.storage.from("receipts").upload(path, file, { contentType: file.type });
       if (up.error) {
         setBusy(false);

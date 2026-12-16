@@ -3,10 +3,10 @@ import { currentStaff } from "@/lib/require-staff";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { getOrder, getSettings } from "@/lib/data";
 import { currencyOf, normalise, roundMoney } from "@/lib/format";
-import { resolveOptions } from "@/lib/options";
+import { isDeal, resolveOptions, type MenuLite } from "@/lib/options";
 import { computeDiscount } from "@/lib/promo";
 import { LOYALTY_CODE, rewardDiscount } from "@/lib/loyalty";
-import type { OptionGroup, PromoCode } from "@/lib/types";
+import type { DealConfig, OptionGroup, PromoCode } from "@/lib/types";
 
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 const OPEN = ["new", "accepted", "preparing", "ready", "out_for_delivery"];
@@ -52,8 +52,13 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const settings = await getSettings();
   const cur = currencyOf(settings);
   const round = (n: number) => roundMoney(n, cur.decimals);
-  const { data: menu } = await db.from("menu_items").select("id, name, price, option_groups, cost").in("id", [...new Set(lines.map((l) => l.id))]);
+  const { data: menu } = await db.from("menu_items").select("id, name, price, option_groups, cost, deal").in("id", [...new Set(lines.map((l) => l.id))]);
   const byId = new Map((menu ?? []).map((m) => [m.id, m]));
+  let whole: Map<string, MenuLite> | undefined;
+  if ((menu ?? []).some((m) => isDeal(m as { deal?: DealConfig | null }))) {
+    const { data: all } = await db.from("menu_items").select("id, name, price, available, cost");
+    whole = new Map((all ?? []).map((x) => [x.id, { id: x.id, name: x.name, price: Number(x.price), available: x.available, cost: x.cost == null ? null : Number(x.cost) }]));
+  }
   const old = new Map((order.order_items ?? []).map((i) => [i.id, i]));
 
   const items = [];
@@ -61,15 +66,15 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const prev = l.line_id ? old.get(l.line_id) : undefined;
     if (prev) {
       // unchanged dish: keep its original price, options and cost
-      items.push({ menu_item_id: prev.menu_item_id, name: prev.name, unit_price: prev.unit_price, qty: l.qty, line_total: round(prev.unit_price * l.qty), options: prev.options, unit_cost: prev.unit_cost ?? null });
+      items.push({ menu_item_id: prev.menu_item_id, name: prev.name, unit_price: prev.unit_price, qty: l.qty, line_total: round(prev.unit_price * l.qty), options: prev.options, unit_cost: prev.unit_cost ?? null, deal_items: prev.deal_items ?? [] });
       continue;
     }
     const m = byId.get(l.id);
     if (!m) return bad("A dish is no longer on the menu");
-    const opts = resolveOptions({ name: m.name, option_groups: (m.option_groups ?? []) as OptionGroup[] }, Array.isArray(l.choiceIds) ? l.choiceIds : []);
+    const opts = resolveOptions({ name: m.name, option_groups: (m.option_groups ?? []) as OptionGroup[], deal: m.deal as DealConfig | null }, Array.isArray(l.choiceIds) ? l.choiceIds : [], whole);
     if (!opts.ok) return bad(opts.error);
     const unit = round(Number(m.price) + opts.extra);
-    items.push({ menu_item_id: m.id, name: m.name, unit_price: unit, qty: l.qty, line_total: round(unit * l.qty), options: opts.picked, unit_cost: m.cost == null ? null : Number(m.cost) });
+    items.push({ menu_item_id: m.id, name: m.name, unit_price: unit, qty: l.qty, line_total: round(unit * l.qty), options: opts.picked, unit_cost: m.cost != null ? Number(m.cost) : opts.partsCost ?? null, deal_items: opts.parts ?? [] });
   }
 
   const subtotal = round(items.reduce((s, i) => s + i.line_total, 0));

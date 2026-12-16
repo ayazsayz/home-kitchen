@@ -5,7 +5,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { currencyOf, money, roundMoney } from "@/lib/format";
 import { normalisePhone, validPhone } from "@/lib/region";
-import { resolveOptions } from "@/lib/options";
+import { isDeal, resolveOptions, type MenuLite } from "@/lib/options";
 import { cardAvailable, startPayment } from "@/lib/payments/service";
 import { checkPromo } from "@/lib/promo-server";
 import { loyaltyStatus } from "@/lib/loyalty-server";
@@ -15,7 +15,7 @@ import { bizDate } from "@/lib/tz";
 import { getAvailability } from "@/lib/data";
 import { withSettingDefaults } from "@/lib/settings";
 import { businessDayEnd, slotKey } from "@/lib/schedule";
-import type { OptionGroup } from "@/lib/types";
+import type { DealConfig, OptionGroup } from "@/lib/types";
 
 type Body = {
   order_type?: "delivery" | "pickup";
@@ -31,7 +31,9 @@ type Body = {
   items?: { id: string; qty: number; choiceIds?: string[] }[];
   lang?: string;
   /** set by the staff "New order" screen */
-  source?: "web" | "whatsapp" | "phone" | "walkin";
+  source?: "web" | "whatsapp" | "phone" | "walkin" | "foodpanda";
+  /** foodpanda: the order number on the foodpanda tablet */
+  external_ref?: string;
   /** staff screen: id made on the device, so an order sent twice (e.g. after a dropped connection) is saved once */
   client_ref?: string;
   /** staff order taken while offline and uploaded later */
@@ -57,7 +59,11 @@ export async function POST(req: Request) {
     return bad("Invalid request");
   }
 
-  const name = (body.customer_name ?? "").trim().slice(0, 80);
+  // foodpanda orders are typed in by staff from the foodpanda tablet: foodpanda has the customer's
+  // number and payment, so the phone is optional, there's no delivery fee, promo or loyalty, and it's already paid.
+  const fp = body.source === "foodpanda";
+  const fpRef = fp ? String(body.external_ref ?? "").trim().replace(/^#/, "").slice(0, 40) : "";
+  const name = ((body.customer_name ?? "").trim() || (fp ? "foodpanda customer" : "")).slice(0, 80);
   const rawPhone = (body.customer_phone ?? "").trim().slice(0, 40);
   const type = body.order_type === "pickup" ? "pickup" : "delivery";
   const address = (body.address ?? "").trim().slice(0, 300);
@@ -65,14 +71,15 @@ export async function POST(req: Request) {
   const lines = (body.items ?? []).filter((l) => l && typeof l.id === "string" && Number.isInteger(l.qty));
 
   if (!name) return bad("Please enter your name");
-  if (!/\d{6,}/.test(rawPhone.replace(/\D/g, ""))) return bad("Please enter a valid mobile number");
+  if (fp && !fpRef) return bad("Enter the foodpanda order number");
+  if (!(fp && !rawPhone) && !/\d{6,}/.test(rawPhone.replace(/\D/g, ""))) return bad("Please enter a valid mobile number");
   if (type === "delivery" && !address) return bad("Please enter a delivery address");
   if (!lines.length) return bad("Your cart is empty");
   if (lines.length > 50 || lines.some((l) => l.qty < 1 || l.qty > 50)) return bad("Invalid quantity");
 
   // Orders entered by staff (WhatsApp / phone / walk-in) skip the customer-only checks:
   // opening hours, order limits, blocked numbers, map pin and minimum order.
-  const source = body.source && ["whatsapp", "phone", "walkin"].includes(body.source) ? body.source : "web";
+  const source = body.source && ["whatsapp", "phone", "walkin", "foodpanda"].includes(body.source) ? body.source : "web";
   const staff = source === "web" ? null : await currentStaff();
   if (source !== "web" && (!staff || !["owner", "manager", "cook"].includes(staff.role))) return bad("Please sign in as staff", 401);
 
@@ -89,13 +96,20 @@ export async function POST(req: Request) {
   // An offline order keeps the time it was taken (within the last 3 days).
   const placedMs = offline && body.placed_at ? Date.parse(body.placed_at) : NaN;
   const placedAt = Number.isFinite(placedMs) && placedMs <= Date.now() + 5 * 60000 && placedMs >= Date.now() - 3 * 86400000 ? new Date(Math.min(placedMs, Date.now())).toISOString() : null;
+  if (fp) {
+    // typed in twice by mistake?
+    const { data: dup } = await db.from("orders").select("order_no").eq("source", "foodpanda").eq("external_ref", fpRef)
+      .gte("created_at", new Date(Date.now() - 3 * 86400000).toISOString()).neq("status", "rejected").limit(1).maybeSingle();
+    if (dup) return bad(`foodpanda order ${fpRef} is already in (our order #${dup.order_no}).`, 409);
+  }
 
   const { data: settingsRow, error: sErr } = await db.from("settings").select("*").eq("id", 1).single();
   if (sErr || !settingsRow) return bad("Restaurant not configured", 500);
   const settings = withSettingDefaults(settingsRow);
   const cur = currencyOf(settings);
-  const phone = normalisePhone(rawPhone, settings.phone_country_code).slice(0, 20);
-  if (!validPhone(phone)) return bad("Please enter a valid mobile number");
+  const phone = fp && !rawPhone ? "" : normalisePhone(rawPhone, settings.phone_country_code).slice(0, 20);
+  if (phone && !validPhone(phone)) return bad("Please enter a valid mobile number");
+  if (!phone && !fp) return bad("Please enter a valid mobile number");
   const hash = staff ? "" : clientHash(req);
   const screen = await screenOrder(db, phone, hash, staff ? { phone: 0, device: 0, ignoreBlock: true } : { phone: settings.max_orders_phone, device: settings.max_orders_device });
   if (screen.error) return bad(screen.error, screen.status);
@@ -137,7 +151,7 @@ export async function POST(req: Request) {
   let fee = 0;
   let zoneName = "";
   let minOrder = Number(settings.min_order) || 0;
-  if (type === "delivery") {
+  if (type === "delivery" && !fp) {
     const { data: zones } = await db.from("delivery_zones").select("*").eq("active", true);
     if (zones && zones.length) {
       const zone = zones.find((z) => z.id === body.zone_id);
@@ -154,22 +168,36 @@ export async function POST(req: Request) {
   const ids = [...new Set(lines.map((l) => l.id))];
   const { data: menu, error: mErr } = await db
     .from("menu_items")
-    .select("id, name, price, available, option_groups, daily_limit, cost")
+    .select("id, name, price, available, option_groups, daily_limit, cost, deal")
     .in("id", ids);
   if (mErr) return bad("Could not load menu", 500);
+  // Deals: look up the dishes inside them
+  let whole: Map<string, MenuLite> | undefined;
+  if ((menu ?? []).some((m) => isDeal(m as { deal?: DealConfig | null }))) {
+    const { data: all } = await db.from("menu_items").select("id, name, price, available, cost");
+    whole = new Map((all ?? []).map((x) => [x.id, { id: x.id, name: x.name, price: Number(x.price), available: x.available, cost: x.cost == null ? null : Number(x.cost) }]));
+  }
 
   const byId = new Map(menu!.map((m) => [m.id, m]));
+  // foodpanda prices (only when set on the dish)
+  const fpPrice = new Map<string, number>();
+  if (fp) {
+    const { data: fpRows } = await db.from("menu_items").select("id, price_foodpanda").in("id", ids);
+    for (const x of fpRows ?? []) if (x.price_foodpanda != null) fpPrice.set(x.id, Number(x.price_foodpanda));
+  }
   const orderItems = [];
   for (const l of lines) {
     const m = byId.get(l.id);
     if (!m) return bad("An item in your cart no longer exists. Please refresh the menu.");
-    if (!m.available && !offline) return bad(`${m.name} is sold out. Please remove it from your cart.`);
+    if (!m.available && !offline && !fp) return bad(`${m.name} is sold out. Please remove it from your cart.`);
     const opts = resolveOptions(
-      { name: m.name, option_groups: (m.option_groups ?? []) as OptionGroup[] },
+      { name: m.name, option_groups: (m.option_groups ?? []) as OptionGroup[], deal: m.deal as DealConfig | null },
       Array.isArray(l.choiceIds) ? l.choiceIds.filter((x) => typeof x === "string") : [],
+      whole,
     );
     if (!opts.ok) return bad(opts.error);
-    const unit = round(Number(m.price) + opts.extra);
+    const base = fpPrice.get(m.id) ?? Number(m.price);
+    const unit = round(base + opts.extra);
     orderItems.push({
       menu_item_id: m.id,
       name: m.name,
@@ -177,13 +205,15 @@ export async function POST(req: Request) {
       qty: l.qty,
       line_total: round(unit * l.qty),
       options: opts.picked,
-      unit_cost: m.cost == null ? null : Number(m.cost), // for the dish profit report
+      // for the dish profit report (a deal without its own cost: the cost of what's inside)
+      unit_cost: m.cost != null ? Number(m.cost) : opts.partsCost ?? null,
+      deal_items: opts.parts ?? [],
     });
   }
 
   // ----- daily stock limits (for the day the order will be cooked) -----
   const limited = (menu ?? []).filter((m) => m.daily_limit != null);
-  if (limited.length && !offline) {
+  if (limited.length && !offline && !fp) {
     const h = businessDayEnd(settings);
     const day = bizDate(scheduledFor ?? new Date(), settings.timezone, h);
     const left = remainingFor(limited, await soldByDay(settings.timezone, settings.days_ahead + 1, h), day);
@@ -209,8 +239,8 @@ export async function POST(req: Request) {
   // ----- loyalty reward (automatic) or promo code — not both -----
   let discount = 0;
   let promoCode: string | null = null;
-  const loyalty = offline ? null : await loyaltyStatus(phone, settings, cur);
-  const reward = loyalty?.due ? rewardDiscount(settings, subtotal, cur) : 0;
+  const loyalty = offline || fp || !phone ? { due: false, label: "" } : await loyaltyStatus(phone, settings, cur);
+  const reward = loyalty.due ? rewardDiscount(settings, subtotal, cur) : 0;
   if (reward > 0) {
     if (body.promo_code && String(body.promo_code).trim()) {
       return NextResponse.json(
@@ -220,7 +250,7 @@ export async function POST(req: Request) {
     }
     discount = Math.min(reward, round(subtotal + fee));
     promoCode = LOYALTY_CODE;
-  } else if (!offline && body.promo_code && String(body.promo_code).trim()) {
+  } else if (!offline && !fp && body.promo_code && String(body.promo_code).trim()) {
     const promo = await checkPromo(String(body.promo_code), { subtotal, deliveryFee: fee, isDelivery: type === "delivery", phone }, cur);
     if (!promo.ok) return NextResponse.json({ error: promo.error, code: "promo_invalid" }, { status: 400 });
     discount = Math.min(promo.discount, round(subtotal + fee));
@@ -249,11 +279,12 @@ export async function POST(req: Request) {
       location_lat: hasPin ? loc!.lat : null,
       location_lng: hasPin ? loc!.lng : null,
       vat_percent: Number(settings.vat_percent),
-      payment_method: card ? "card" : "cod",
-      payment_status: card ? "pending" : "unpaid",
+      payment_method: fp ? "foodpanda" : card ? "card" : "cod",
+      payment_status: fp ? "paid" : card ? "pending" : "unpaid",
       status: card ? "pending_payment" : "new",
       lang: isLang(body.lang) ? body.lang : "en",
-      first_order: screen.firstOrder,
+      first_order: fp ? false : screen.firstOrder,
+      ...(fp ? { external_ref: fpRef } : {}),
       client_hash: hash,
       source,
       created_by_name: staff?.name ?? "",

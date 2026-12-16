@@ -1,6 +1,6 @@
 "use client";
 import { currencyOf, money, timeShort, vatIncluded } from "./format";
-import { optionsText } from "./options";
+import { DEAL_GROUP, optionsText } from "./options";
 import { fmtWhen } from "./schedule";
 import { mapsLink } from "./maps";
 import type { Order, Settings } from "./types";
@@ -10,27 +10,32 @@ const esc = (s: string) =>
 
 export type PrintMode = "kitchen" | "receipt" | "both";
 
+const isDealLine = (opts: { group: string }[] | undefined) => !!opts?.length && opts.every((o) => o.group === DEAL_GROUP);
+
 /** Kitchen ticket: large quantities, no prices. */
 function kitchenTicket(o: Order, s: Pick<Settings, "timezone">) {
   const rows = (o.order_items ?? [])
     .map(
       (i) =>
         `<tr><td class="big" style="width:9mm">${i.qty}×</td><td class="big">${esc(i.name)}${
-          i.options?.length ? `<div style="font-size:14px;font-weight:700">+ ${esc(optionsText(i.options))}</div>` : ""
+          isDealLine(i.options)
+            ? `<div style="font-size:15px;font-weight:700">${i.qty > 1 ? "each:" : ""}${i.options.map((o) => `<div>&nbsp;• ${esc(o.name)}</div>`).join("")}</div>`
+            : i.options?.length ? `<div style="font-size:14px;font-weight:700">+ ${esc(optionsText(i.options))}</div>` : ""
         }</td></tr>`,
     )
     .join("");
   return `
   <div class="ticket">
     <div style="text-align:center" class="big">KITCHEN · ${o.offline_no ?? `#${o.order_no}`}</div>
+    ${o.source === "foodpanda" ? `<div class="big" style="text-align:center;border:2px solid #000">FOODPANDA${o.external_ref ? ` #${esc(o.external_ref)}` : ""}</div>` : ""}
     ${o.edited_at ? `<div class="big" style="text-align:center;background:#000;color:#fff">** UPDATED ORDER **</div>` : ""}
-    <div style="text-align:center">${o.order_type === "pickup" ? "PICKUP" : "DELIVERY"}${o.zone_name ? ` · ${esc(o.zone_name)}` : ""} · ${esc(timeShort(o.created_at, s.timezone))}</div>
+    <div style="text-align:center">${o.source === "foodpanda" && o.order_type === "pickup" ? "FOODPANDA RIDER" : o.order_type === "pickup" ? "PICKUP" : "DELIVERY"}${o.zone_name ? ` · ${esc(o.zone_name)}` : ""} · ${esc(timeShort(o.created_at, s.timezone))}</div>
     ${o.scheduled_for ? `<div class="big" style="text-align:center;border:2px solid #000;margin-top:4px">FOR ${esc(fmtWhen(o.scheduled_for, s.timezone).toUpperCase())}</div>` : ""}
     <hr/>
     <table>${rows}</table>
     ${o.notes ? `<hr/><div class="big">NOTE: ${esc(o.notes)}</div>` : ""}
     ${o.customer_note ? `<hr/><div class="big">CUSTOMER: ${esc(o.customer_note)}</div>` : ""}
-    <div>${o.payment_status === "paid" ? "PAID" : "CASH"}</div>
+    <div>${o.source === "foodpanda" ? "PAID · FOODPANDA" : o.payment_status === "paid" ? "PAID" : "CASH"}</div>
     <hr/>
     <div>${esc(o.customer_name)}</div>
   </div>`;
@@ -70,11 +75,11 @@ function receipt(o: Order, s: Settings, qr: string) {
       ${vat > 0 ? `<tr><td>Incl. VAT ${o.vat_percent}%</td><td class="amt">${money(vat, c)}</td></tr>` : ""}
     </table>
     <div class="big" style="text-align:center;margin-top:4px">${
-      o.payment_status === "paid" ? "PAID BY CARD" : `CASH · COLLECT ${money(o.total, c)}`
+      o.source === "foodpanda" ? `PAID BY FOODPANDA${o.external_ref ? ` · #${esc(o.external_ref)}` : ""}` : o.payment_status === "paid" ? "PAID BY CARD" : `CASH · COLLECT ${money(o.total, c)}`
     }</div>
     <hr/>
     <div><b>${esc(o.customer_name)}</b></div>
-    <div>${esc(o.customer_phone)}</div>
+    ${o.customer_phone ? `<div>${esc(o.customer_phone)}</div>` : ""}
     ${o.address ? `<div>${esc(o.address)}</div>` : ""}
     ${o.notes ? `<div>Note: ${esc(o.notes)}</div>` : ""}
     ${qr ? `<div style="text-align:center;margin-top:6px"><img src="${qr}" style="width:30mm;height:30mm" alt=""/><div>Scan for map</div></div>` : ""}
@@ -164,6 +169,13 @@ export function printWidthTest(layout: PrintLayout = getLayout()) {
   return printHtml(`<!doctype html><html><head><meta charset="utf-8"><title>Width test</title><style>@page{size:${layout.paper}mm auto;margin:0}body{margin:0}</style></head>
   <body><div style="text-align:center;font:700 15px monospace;margin-top:2mm">PRINT WIDTH TEST</div>
   <div style="text-align:center;font:12px monospace">Pick the widest box with<br/>BOTH side lines printed</div>${boxes}<div style="height:8mm"></div></body></html>`);
+}
+
+/** Prints any short report (e.g. the day closing) on the receipt printer, same layout as tickets. */
+export function printReport(title: string, bodyHtml: string) {
+  const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
+  return printHtml(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${css(getLayout())}</style></head>
+  <body><div class="ticket">${bodyHtml}</div><div class="cut"></div></body></html>`);
 }
 
 function printHtml(html: string): Promise<void> {
