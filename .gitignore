@@ -47,3 +47,6 @@ next-env.d.ts
 deploy/backups/
 deploy/supabase/volumes/db/data/
 deploy/supabase/volumes/storage/*
+
+# e2e test tools
+/tests/e2e/bin/

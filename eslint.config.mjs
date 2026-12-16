@@ -19,7 +19,13 @@ const eslintConfig = [
       "build/**",
       "next-env.d.ts",
       "deploy/**",
+      "tests/e2e/bin/**",
     ],
+  },
+  {
+    // end-to-end test scripts are plain Node (CommonJS)
+    files: ["tests/**/*.js"],
+    rules: { "@typescript-eslint/no-require-imports": "off" },
   },
 ];
 
