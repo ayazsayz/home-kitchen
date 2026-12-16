@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { uid } from "@/lib/uid";
 import { supabaseBrowser } from "@/lib/supabase";
 import { money, roundMoney } from "@/lib/format";
 import { todayIn, timeShort } from "@/lib/tz";
@@ -12,7 +13,7 @@ import { Field, Modal } from "./StockTab";
 
 type Line = { key: string; id?: string; stock_item_id: string; qty: string; unit_price: string; newName?: string; newUnit?: string };
 const NEW = "__new"; // "+ New item…" typed straight into the purchase
-const blank = (newItem = false): Line => ({ key: crypto.randomUUID(), stock_item_id: newItem ? NEW : "", qty: "", unit_price: "", newName: "", newUnit: "pcs" });
+const blank = (newItem = false): Line => ({ key: uid(), stock_item_id: newItem ? NEW : "", qty: "", unit_price: "", newName: "", newUnit: "pcs" });
 
 /** Purchase orders to suppliers: create, send on WhatsApp, receive (stock + expense + payment), cancel. */
 export default function PurchasesTab({ data, reload, draft, clearDraft }: InvProps & { draft: { supplierId?: string; itemIds?: string[] } | null; clearDraft: () => void }) {

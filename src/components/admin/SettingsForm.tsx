@@ -122,6 +122,7 @@ export default function SettingsForm({ paymentProvider, zones }: { paymentProvid
         delivery_fee: Number(s.delivery_fee) || 0,
         min_order: Number(s.min_order) || 0,
         late_minutes: Math.min(240, Math.max(0, Math.round(Number(s.late_minutes)) || 0)),
+        foodpanda_commission: Math.min(100, Math.max(0, Number(s.foodpanda_commission) || 0)),
         ...(hasDayEnd ? { day_end_hour: s.day_end_hour == null ? null : Math.min(6, Math.max(0, Math.round(Number(s.day_end_hour)) || 0)) } : {}),
         backup_weekly: s.backup_weekly,
         whatsapp_button: s.whatsapp_button,
@@ -385,6 +386,17 @@ export default function SettingsForm({ paymentProvider, zones }: { paymentProvid
               <input className="input" value={s.trn} onChange={(e) => set("trn", e.target.value)} />
             </Field>
           </div>
+        </div>
+        <div className="card space-y-3 p-4" data-testid="foodpanda-settings">
+          <div className="font-semibold">🐼 foodpanda</div>
+          <p className="text-sm text-muted">
+            Staff enter foodpanda orders on New order (choose foodpanda). They count as paid by foodpanda, not cash. The commission is
+            taken off in the Sales report so profit shows what actually reaches you. A dish can have its own foodpanda price (Menu → edit dish).
+          </p>
+          <Field label="foodpanda commission %">
+            <input id="fp-commission" className="input sm:w-40" type="number" min={0} max={100} step="0.1" value={s.foodpanda_commission}
+              onChange={(e) => set("foodpanda_commission", e.target.value as unknown as number)} />
+          </Field>
         </div>
       </>
     ),

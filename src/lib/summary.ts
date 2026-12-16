@@ -11,6 +11,7 @@ export type DailySummary = {
   revenue: number;
   cash: number;
   card: number;
+  foodpanda: number;
   discounts: number;
   deliveryFees: number;
   avgOrder: number;
@@ -26,7 +27,7 @@ export type DailySummary = {
 async function totalsFor(day: string, tz: string, h: number) {
   const { data } = await supabaseAdmin()
     .from("orders")
-    .select("total, discount, delivery_fee, payment_status, status, customer_phone, order_items(name, qty)")
+    .select("*, order_items(name, qty)")
     .gte("created_at", bizStartIso(day, tz, h))
     .lt("created_at", bizEndIso(day, tz, h))
     .neq("status", "pending_payment");
@@ -48,12 +49,14 @@ export async function buildSummary(day: string, s: Settings): Promise<DailySumma
   const ratings = (rev ?? []).map((x) => Number(x.rating));
   const ok = rows.filter((o) => o.status !== "rejected");
   const revenue = r(ok.reduce((a, o) => a + Number(o.total), 0));
-  const card = r(ok.filter((o) => o.payment_status === "paid").reduce((a, o) => a + Number(o.total), 0));
+  const isFp = (o: { source?: string }) => o.source === "foodpanda";
+  const card = r(ok.filter((o) => o.payment_status === "paid" && !isFp(o)).reduce((a, o) => a + Number(o.total), 0));
+  const foodpanda = r(ok.filter(isFp).reduce((a, o) => a + Number(o.total), 0));
   const dishes = new Map<string, number>();
   for (const o of ok) for (const i of (o.order_items ?? []) as { name: string; qty: number }[]) dishes.set(i.name, (dishes.get(i.name) ?? 0) + i.qty);
 
   // New customers: first ever order was on this day.
-  const phones = [...new Set(ok.map((o) => o.customer_phone))];
+  const phones = [...new Set(ok.map((o) => o.customer_phone).filter(Boolean))];
   let newCustomers = 0;
   if (phones.length) {
     const { data: earlier } = await db
@@ -73,7 +76,8 @@ export async function buildSummary(day: string, s: Settings): Promise<DailySumma
     orders: ok.length,
     revenue,
     card,
-    cash: r(revenue - card),
+    foodpanda,
+    cash: r(revenue - card - foodpanda),
     discounts: r(ok.reduce((a, o) => a + Number(o.discount || 0), 0)),
     deliveryFees: r(ok.reduce((a, o) => a + Number(o.delivery_fee || 0), 0)),
     avgOrder: ok.length ? r(revenue / ok.length) : 0,
@@ -115,7 +119,7 @@ export function summaryText(sum: DailySummary, s: Settings) {
     "",
     `🧾 Orders: *${sum.orders}*${trend(sum.orders, sum.lastWeek.orders)}`,
     `💰 Sales: *${money(sum.revenue, c)}*${trend(sum.revenue, sum.lastWeek.revenue)}`,
-    `   Cash ${money(sum.cash, c)} · Card ${money(sum.card, c)}`,
+    `   Cash ${money(sum.cash, c)} · Card ${money(sum.card, c)}${sum.foodpanda ? ` · foodpanda ${money(sum.foodpanda, c)}` : ""}`,
   ];
   if (sum.discounts > 0) lines.push(`🏷️ Discounts given: ${money(sum.discounts, c)}`);
   lines.push(`🛒 Expenses: ${money(sum.expenses, c)}`);
@@ -148,6 +152,7 @@ export function summaryHtml(sum: DailySummary, s: Settings) {
         ${row("Sales", `${money(sum.revenue, c)}${esc(trend(sum.revenue, sum.lastWeek.revenue))}`, true)}
         ${row("Cash", money(sum.cash, c))}
         ${row("Card", money(sum.card, c))}
+        ${sum.foodpanda ? row("foodpanda", money(sum.foodpanda, c)) : ""}
         ${sum.discounts ? row("Discounts", money(sum.discounts, c)) : ""}
         ${row("Expenses", money(sum.expenses, c))}
         ${row("Profit", money(sum.profit, c), true)}

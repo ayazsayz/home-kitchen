@@ -9,6 +9,7 @@ type Summary = {
   revenue: number;
   cash: number;
   card: number;
+  foodpanda?: number;
   expenses: number;
   profit: number;
   top: { name: string; qty: number }[];
@@ -58,7 +59,7 @@ export default function DailySummaryCard({ cur, tz, dayEnd = 0 }: { cur: Currenc
         <div className="grid grid-cols-2 gap-x-6 gap-y-1 text-sm sm:grid-cols-3">
           <span>Orders <b>{s.orders}</b></span>
           <span>Sales <b>{money(s.revenue, cur)}</b></span>
-          <span>Cash {money(s.cash, cur)} · Card {money(s.card, cur)}</span>
+          <span>Cash {money(s.cash, cur)} · Card {money(s.card, cur)}{s.foodpanda ? ` · foodpanda ${money(s.foodpanda, cur)}` : ""}</span>
           <span>Expenses {money(s.expenses, cur)}</span>
           <span className={s.profit < 0 ? "text-red-700" : "text-ok"}>Profit <b>{money(s.profit, cur)}</b></span>
           <span className="text-muted">{s.top[0] ? `Top: ${s.top[0].name} × ${s.top[0].qty}` : "No orders"}</span>

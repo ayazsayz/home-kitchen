@@ -49,7 +49,8 @@ export type Settings = {
   max_orders_phone: number; // per 10 min, 0 = no limit
   max_orders_device: number;
   late_minutes: number; // kitchen alert after N minutes, 0 = off
-  day_end_hour: number | null; // business day ends at this hour (0–6), null = Auto from opening hours
+  day_end_hour: number | null;
+  foodpanda_commission: number; // % foodpanda keeps from each order (for the sales report) // business day ends at this hour (0–6), null = Auto from opening hours
   backup_weekly: boolean;
   whatsapp_button: boolean;
   legal_extra: string;
@@ -122,6 +123,20 @@ export type OptionGroup = {
   choices: OptionChoice[];
 };
 
+/** A combo deal: what's inside one deal. A slot is a fixed dish, or a choice of dishes the customer picks from. */
+export type DealChoice = { item_id: string; extra: number };
+export type DealSlot = {
+  id: string;
+  /** e.g. "Drink" — shown to the customer for choice slots */
+  label: string;
+  qty: number;
+  /** fixed dish (no choice) */
+  item_id?: string | null;
+  /** customer picks one of these, once per qty */
+  choices?: DealChoice[];
+};
+export type DealConfig = { slots: DealSlot[] };
+
 export type MenuItem = {
   id: string;
   category_id: string | null;
@@ -132,8 +147,12 @@ export type MenuItem = {
   available: boolean;
   sort: number;
   option_groups: OptionGroup[];
+  /** set = this dish is a combo deal */
+  deal?: DealConfig | null;
   daily_limit: number | null;
   cost?: number | null;
+  /** price on foodpanda (empty = menu price) */
+  price_foodpanda?: number | null;
   name_i18n?: I18nText;
   description_i18n?: I18nText;
   tags?: DishTag[];
@@ -158,6 +177,8 @@ export type OrderItem = {
   line_total: number;
   options: PickedOption[];
   unit_cost?: number | null;
+  /** deal: the dishes inside ONE deal (for stock and reports) */
+  deal_items?: { item_id: string; name: string; qty: number }[];
 };
 
 export type Order = {
@@ -185,7 +206,9 @@ export type Order = {
   cancelled_by_name?: string;
   edited_at?: string | null;
   edit_note?: string;
-  source?: "web" | "whatsapp" | "phone" | "walkin";
+  source?: "web" | "whatsapp" | "phone" | "walkin" | "foodpanda";
+  /** order number on the foodpanda tablet */
+  external_ref?: string;
   created_by_name?: string;
   /** "OFF-3" for an order taken offline and not uploaded yet (printed instead of the order number) */
   offline_no?: string;

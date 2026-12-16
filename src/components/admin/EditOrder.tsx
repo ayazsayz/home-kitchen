@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
+import { uid } from "@/lib/uid";
 import { supabaseBrowser } from "@/lib/supabase";
 import { money, normalise, type Currency } from "@/lib/format";
 import { optionsText } from "@/lib/options";
@@ -35,7 +36,7 @@ export default function EditOrder({ order, cur, onClose, onSaved }: { order: Ord
     if (hasOpts(m)) return setPicking(m);
     const same = lines.find((l) => !l.line_id && l.id === m.id && !l.choiceIds?.length);
     if (same) return setQty(same.key, same.qty + 1);
-    setLines((cur) => [...cur, { key: crypto.randomUUID(), id: m.id, name: m.name, qty: 1, unit: m.price, choiceIds: [], options: [] }]);
+    setLines((cur) => [...cur, { key: uid(), id: m.id, name: m.name, qty: 1, unit: m.price, choiceIds: [], options: [] }]);
   }
 
   async function save() {
@@ -100,7 +101,7 @@ export default function EditOrder({ order, cur, onClose, onSaved }: { order: Ord
                 return { group: grp.name, name: ch.name, price: ch.price ?? 0 };
               });
               void labels;
-              setLines((cur) => [...cur, { key: crypto.randomUUID(), id: picking.id, name: picking.name, qty, unit, choiceIds, options }]);
+              setLines((cur) => [...cur, { key: uid(), id: picking.id, name: picking.name, qty, unit, choiceIds, options }]);
               setPicking(null);
             }} />
         </div>
