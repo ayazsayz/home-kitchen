@@ -84,5 +84,6 @@ const { BASE, sql, check, finish } = require("./lib");
 
   check(Number(sql("select count(*) from orders")) - before === 4, "4 orders in total (no duplicates)");
   await b.close();
+  sql("delete from order_items where menu_item_id in (select id from menu_items where name='Test Combo'); delete from menu_items where name='Test Combo'");
   finish();
 })().catch((e) => { console.error(e); process.exit(1); });
