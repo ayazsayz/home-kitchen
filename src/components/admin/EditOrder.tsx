@@ -6,6 +6,7 @@ import { money, normalise, type Currency } from "@/lib/format";
 import { optionsText } from "@/lib/options";
 import OptionsSheet from "@/components/OptionsSheet";
 import type { MenuItem, Order, PickedOption } from "@/lib/types";
+import { clientRestaurantId } from "@/lib/restaurant-client";
 
 type Line = { key: string; line_id?: string; id: string; name: string; qty: number; unit: number; choiceIds?: string[]; options: PickedOption[] };
 
@@ -22,7 +23,7 @@ export default function EditOrder({ order, cur, onClose, onSaved }: { order: Ord
   const [err, setErr] = useState("");
 
   useEffect(() => {
-    db.from("menu_items").select("*").eq("available", true).order("sort")
+    db.from("menu_items").select("*").eq("restaurant_id", clientRestaurantId()).eq("available", true).order("sort")
       .then(({ data }) => setMenu((data ?? []).map((x) => ({ ...normalise(x), option_groups: x.option_groups ?? [] }) as MenuItem)));
   }, [db]);
 

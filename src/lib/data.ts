@@ -1,18 +1,18 @@
 import "server-only";
-import { supabaseAdmin } from "./supabase-server";
+import { requestDb } from "./tenant";
 import { normalise, normaliseOrder } from "./format";
 import { withSettingDefaults } from "./settings";
 import { buildSlots, currentClosure, isOpenNow, nextOpening, slotKey, type Slot } from "./schedule";
 import type { Category, Closure, DeliveryZone, MenuItem, Order, Settings } from "./types";
 
 export async function getSettings(): Promise<Settings> {
-  const { data, error } = await supabaseAdmin().from("settings").select("*").eq("id", 1).single();
+  const { data, error } = await (await requestDb()).from("settings").select("*").single();
   if (error) throw error;
   return withSettingDefaults(normalise(data));
 }
 
 export async function getMenu(): Promise<{ categories: Category[]; items: MenuItem[] }> {
-  const db = supabaseAdmin();
+  const db = await requestDb();
   const [c, i] = await Promise.all([
     db.from("categories").select("*").order("sort"),
     db.from("menu_items").select("*").order("sort"),
@@ -26,14 +26,14 @@ export async function getMenu(): Promise<{ categories: Category[]; items: MenuIt
 }
 
 export async function getZones(): Promise<DeliveryZone[]> {
-  const { data, error } = await supabaseAdmin().from("delivery_zones").select("*").eq("active", true).order("sort");
+  const { data, error } = await (await requestDb()).from("delivery_zones").select("*").eq("active", true).order("sort");
   if (error) throw error;
   return data.map((z) => normalise(z) as DeliveryZone);
 }
 
 export async function getOrder(id: string): Promise<Order | null> {
   if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
-  const { data } = await supabaseAdmin()
+  const { data } = await (await requestDb())
     .from("orders")
     .select("*, order_items(*)")
     .eq("id", id)
@@ -45,7 +45,7 @@ export async function getOrder(id: string): Promise<Order | null> {
 export async function getSlotCounts(days: number): Promise<Record<string, number>> {
   const from = new Date(Date.now() - 3600 * 1000).toISOString();
   const to = new Date(Date.now() + (days + 2) * 86400 * 1000).toISOString();
-  const { data } = await supabaseAdmin()
+  const { data } = await (await requestDb())
     .from("orders")
     .select("scheduled_for")
     .gte("scheduled_for", from)

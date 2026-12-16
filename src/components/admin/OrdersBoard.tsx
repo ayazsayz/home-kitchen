@@ -15,6 +15,7 @@ import type { Role } from "@/lib/roles";
 import { LOW_RATING } from "@/lib/reviews";
 import Link from "next/link";
 import { STATUS_LABEL, type Order, type OrderStatus, type Settings } from "@/lib/types";
+import { clientRestaurantId } from "@/lib/restaurant-client";
 
 const PRINTER_KEY = "hk_printer_v1";
 const BOARD_KEY = "hk_board_v1"; // last loaded board, shown when offline
@@ -195,7 +196,7 @@ export default function OrdersBoard({ role = "owner" }: { role?: Role }) {
           .neq("status", "pending_payment") // unpaid card orders stay hidden until paid
           .order("created_at", { ascending: false })
           .limit(300),
-        db.from("settings").select("*").eq("id", 1).single(),
+        db.from("settings").select("*").eq("restaurant_id", clientRestaurantId()).single(),
       ]);
       if (!rows || !st) {
         // No connection: show the last saved board (once) so the kitchen still sees today's orders.

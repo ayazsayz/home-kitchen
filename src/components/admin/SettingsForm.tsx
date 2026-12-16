@@ -17,6 +17,7 @@ import WhatsAppSetup from "./WhatsAppSetup";
 import { REGIONS, regionOf } from "@/lib/region";
 import { tzLabel, validTz } from "@/lib/tz";
 import { BRAND_PRESETS, DEFAULT_BRAND, brandStyle, isTooLight, normalizeHex } from "@/lib/brand";
+import { clientRestaurantId } from "@/lib/restaurant-client";
 
 const TABS = [
   { key: "general", icon: "🏠", label: "General", hint: "Name, contact details, logo and colours." },
@@ -43,7 +44,7 @@ export default function SettingsForm({ paymentProvider, zones }: { paymentProvid
   useEffect(() => {
     db.from("settings")
       .select("*")
-      .eq("id", 1)
+      .eq("restaurant_id", clientRestaurantId())
       .single()
       .then(({ data }) => {
         if (!data) return;
@@ -155,7 +156,7 @@ export default function SettingsForm({ paymentProvider, zones }: { paymentProvid
         map_center_lng: Number(s.map_center_lng) || 55.2708,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", 1);
+      .eq("restaurant_id", clientRestaurantId());
     setMsg(error ? error.message : "Saved");
     if (!error) setSavedJson(JSON.stringify(s));
     setTimeout(() => setMsg(""), 2500);
@@ -959,7 +960,7 @@ function BrandingSettings({ s, set }: { s: Settings; set: <K extends keyof Setti
       return setErr("Please use an image under 5 MB");
     }
     const ext = (file.name.split(".").pop() || "png").toLowerCase().replace(/[^a-z0-9]/g, "");
-    const path = `branding/${kind}-${Date.now()}.${ext}`;
+    const path = `${clientRestaurantId()}/branding/${kind}-${Date.now()}.${ext}`;
     const { error } = await db.storage.from("menu").upload(path, file, { cacheControl: "31536000", upsert: false, contentType: file.type });
     setBusy("");
     if (error) return setErr(error.message);

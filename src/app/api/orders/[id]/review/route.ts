@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getOrder } from "@/lib/data";
-import { supabaseAdmin } from "@/lib/supabase-server";
+import { requestDb } from "@/lib/tenant";
 
 /** Customer rates a finished order (one review per order; the order link is the secret). */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -12,7 +12,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
   if (order.status !== "completed") return NextResponse.json({ error: "You can rate your order once it's done" }, { status: 400 });
 
-  const { error } = await supabaseAdmin().from("reviews").insert({
+  const { error } = await (await requestDb()).from("reviews").insert({
     order_id: order.id,
     rating,
     comment: String(b.comment ?? "").trim().slice(0, 500),

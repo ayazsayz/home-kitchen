@@ -1,5 +1,5 @@
 import "server-only";
-import { supabaseAdmin } from "./supabase-server";
+import { requestDb } from "./tenant";
 import { statusFromCount, type LoyaltyRules, type LoyaltyStatus } from "./loyalty";
 import type { Currency } from "./format";
 import type { Lang } from "./types";
@@ -7,7 +7,7 @@ import type { Lang } from "./types";
 /** Earlier orders that earn a stamp: not rejected, paid (if card) and above the minimum. */
 export async function qualifyingOrderCount(phone: string, minOrder: number) {
   if (!phone) return 0;
-  let q = supabaseAdmin()
+  let q = (await requestDb())
     .from("orders")
     .select("id", { count: "exact", head: true })
     .eq("customer_phone", phone)

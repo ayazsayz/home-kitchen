@@ -1,5 +1,5 @@
 import "server-only";
-import { supabaseAdmin } from "./supabase-server";
+import { requestDb } from "./tenant";
 import { normalise } from "./format";
 import type { Currency } from "./format";
 import { cleanCode, computeDiscount, promoLabel, type PromoResult } from "./promo";
@@ -15,7 +15,7 @@ export async function checkPromo(
   const code = cleanCode(rawCode);
   if (!code) return { ok: false, error: "Enter a promo code" };
   if (code === "LOYALTY") return { ok: false, error: "That code isn't valid" };
-  const db = supabaseAdmin();
+  const db = await requestDb();
 
   // ilike without wildcards = case-insensitive exact match (code is already restricted to [A-Z0-9_-])
   const { data: row } = await db.from("promo_codes").select("*").ilike("code", code.replace(/_/g, "\\_")).maybeSingle();

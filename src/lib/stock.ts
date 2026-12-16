@@ -1,5 +1,5 @@
 import "server-only";
-import { supabaseAdmin } from "./supabase-server";
+import { requestDb } from "./tenant";
 import { addDays, bizDate, bizStartIso, bizToday } from "./tz";
 
 /**
@@ -16,7 +16,7 @@ export async function soldByDay(tz: string, days = 15, h = 0): Promise<SoldMap> 
   const today = bizToday(tz, h);
   const from = bizStartIso(addDays(today, -1), tz, h);
   const to = bizStartIso(addDays(today, days + 1), tz, h);
-  const { data } = await supabaseAdmin()
+  const { data } = await (await requestDb())
     .from("orders")
     .select("status, created_at, scheduled_for, order_items(menu_item_id, qty)")
     .or(`created_at.gte.${from},scheduled_for.gte.${from}`)

@@ -32,13 +32,46 @@ tagged with `restaurant_id`, and the database security rules keep restaurants ap
 
 ## Transitional defaults
 
-`restaurant_id` defaults to `current_restaurant_id()`: the signed-in staff member's restaurant, otherwise the default restaurant. This keeps today's single-restaurant app working with no code change. From step 3, the server passes `restaurant_id` and `branch_id` explicitly, and the default only remains as a safety net.
+`restaurant_id` defaults to `current_restaurant_id()`: the signed-in staff member's restaurant, otherwise the default restaurant. This kept the single-restaurant app working through step 1. Since step 2, the server passes `restaurant_id` explicitly, and the default only remains as a safety net.
+
+## Which restaurant a request is for
+
+- **Customer pages and APIs:** the middleware works out the restaurant from the web address (`src/lib/tenant-resolve.ts`):
+  - `<slug>.<PLATFORM_DOMAIN>`, for example `pizza.itechouse.com`;
+  - a custom domain from `restaurant_domains`;
+  - anything else (today's address, localhost) goes to the default restaurant.
+- **`/admin` and `/api/admin`:** the signed-in staff member's restaurant.
+- **Unknown or stopped restaurants:** an unknown address gets 404; a suspended or cancelled restaurant gets "not taking orders".
+- **The header:** the middleware passes the restaurant on in the `x-restaurant-id` header. It removes any copy the browser sends, so the header can't be faked.
+
+## Server code
+
+- `requestDb()` (in `src/lib/tenant.ts`) is the service-role client limited to the request's restaurant:
+  - every select / update / delete on a restaurant table is filtered by `restaurant_id`;
+  - every insert / upsert is stamped with it;
+  - reads from child tables are filtered through their parent.
+- Use `requestDb()` in server code instead of `supabaseAdmin()`. Card payments are the one exception: they are looked up by their unique id or payment reference.
+- `withRestaurant(id, fn)` runs code for one restaurant outside a request. The daily cron uses it to go through every live restaurant.
+- Staff order screens (POS): the order is refused if the staff member's restaurant isn't the address's restaurant.
+- Browser staff screens filter by `clientRestaurantId()`, set by `<RestaurantMark>` in the admin layout.
+- Migration 021:
+  - menus, categories, delivery areas and settings are no longer readable by everyone (customer pages load them on the server);
+  - photo and receipt files live in a `<restaurant id>/` folder, and staff can only manage their own folder.
+
+## Going live with sub-domains (Vercel)
+
+1. Set `PLATFORM_DOMAIN`, e.g. `itechouse.com`.
+2. Add `*.itechouse.com` to the Vercel project.
+3. Add a wildcard DNS record: `CNAME * cname.vercel-dns.com`.
+
+For a custom domain, add it in Vercel and insert a row in `restaurant_domains`.
 
 ## Steps
 
-1. **Database** (this step): tables, columns, rules, per-restaurant numbering. The Burger Rack becomes restaurant #1.
-2. **Pick the restaurant from the web address:** `slug.<platform domain>` or a custom domain, resolved in middleware. The default restaurant serves today's domain.
-3. **Server code passes `restaurant_id`:** every API route using the service role (which bypasses the rules) filters and inserts by the request's restaurant. Settings are read per restaurant, not `id = 1`. Photo storage paths get a restaurant folder.
-4. **Onboarding:** a script / portal action that creates a restaurant, its main branch, settings and an owner login.
+1. **Database:** tables, columns, security rules, per-restaurant order numbers (migration 020). ✅
+2. **Restaurant from the web address + server code per restaurant:**
+   - middleware, `requestDb`, the per-restaurant cron, and staff screens scoped;
+   - reads and files locked down (migration 021). ✅
+3. **Onboarding:** create a restaurant, its main branch, settings and an owner login from one place (the start of the platform portal).
 
 Then Phase 2 (branches in the screens), Phase 3 (platform portal), Phase 4 (billing).

@@ -7,6 +7,7 @@ import type { Purchase, Settings, StockItem, StockMove, Supplier, SupplierPaymen
 import StockTab from "./StockTab";
 import PurchasesTab from "./PurchasesTab";
 import SuppliersTab from "./SuppliersTab";
+import { clientRestaurantId } from "@/lib/restaurant-client";
 
 export type InvData = {
   items: StockItem[];
@@ -38,7 +39,7 @@ export default function StockPage() {
       db.from("suppliers").select("*").order("name"),
       db.from("purchases").select("*, purchase_lines(*)").order("created_at", { ascending: false }).limit(500),
       db.from("supplier_payments").select("*").order("paid_on", { ascending: false }).limit(2000),
-      db.from("settings").select("*").eq("id", 1).single(),
+      db.from("settings").select("*").eq("restaurant_id", clientRestaurantId()).single(),
       db.auth.getUser(),
     ]);
     const { data: me } = await db.from("staff").select("name").eq("user_id", u.data.user?.id ?? "").maybeSingle();

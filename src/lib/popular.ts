@@ -1,5 +1,5 @@
 import "server-only";
-import { supabaseAdmin } from "./supabase-server";
+import { requestDb } from "./tenant";
 
 /**
  * Best-selling dishes over the last `days` days (by quantity), most popular first.
@@ -7,7 +7,7 @@ import { supabaseAdmin } from "./supabase-server";
  */
 export async function bestSellers(days = 30, limit = 3, min = 3): Promise<string[]> {
   const since = new Date(Date.now() - days * 86400000).toISOString();
-  const { data } = await supabaseAdmin()
+  const { data } = await (await requestDb())
     .from("order_items")
     .select("menu_item_id, qty, orders!inner(created_at, status)")
     .gte("orders.created_at", since)
