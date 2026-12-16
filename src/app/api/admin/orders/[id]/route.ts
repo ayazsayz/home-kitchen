@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { currentStaff } from "@/lib/require-staff";
 import { requestDb } from "@/lib/tenant";
+import { atBranch, branchOverrides } from "@/lib/branch";
 import { getOrder, getSettings } from "@/lib/data";
 import { currencyOf, normalise, roundMoney } from "@/lib/format";
 import { isDeal, resolveOptions, type MenuLite } from "@/lib/options";
@@ -52,12 +53,14 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   const settings = await getSettings();
   const cur = currencyOf(settings);
   const round = (n: number) => roundMoney(n, cur.decimals);
-  const { data: menu } = await db.from("menu_items").select("id, name, price, option_groups, cost, deal").in("id", [...new Set(lines.map((l) => l.id))]);
+  const ov = await branchOverrides((order as { branch_id?: string }).branch_id); // prices at the order's branch
+  const { data: menuRows } = await db.from("menu_items").select("id, name, price, option_groups, cost, deal").in("id", [...new Set(lines.map((l) => l.id))]);
+  const menu = atBranch(menuRows ?? [], ov);
   const byId = new Map((menu ?? []).map((m) => [m.id, m]));
   let whole: Map<string, MenuLite> | undefined;
   if ((menu ?? []).some((m) => isDeal(m as { deal?: DealConfig | null }))) {
     const { data: all } = await db.from("menu_items").select("id, name, price, available, cost");
-    whole = new Map((all ?? []).map((x) => [x.id, { id: x.id, name: x.name, price: Number(x.price), available: x.available, cost: x.cost == null ? null : Number(x.cost) }]));
+    whole = new Map(atBranch(all ?? [], ov).map((x) => [x.id, { id: x.id, name: x.name, price: Number(x.price), available: x.available, cost: x.cost == null ? null : Number(x.cost) }]));
   }
   const old = new Map((order.order_items ?? []).map((i) => [i.id, i]));
 

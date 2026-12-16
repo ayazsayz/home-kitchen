@@ -53,3 +53,6 @@ export async function resolveHost(host: string): Promise<Resolved> {
 
 /** Request header the middleware sets (and strips from incoming requests, so it can't be faked). */
 export const RESTAURANT_HEADER = "x-restaurant-id";
+
+/** Request header the middleware sets to "staff" on staff pages and APIs (also stripped from incoming requests). */
+export const AREA_HEADER = "x-hk-area";

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { canOpen, homeFor, isRole } from "@/lib/roles";
-import { RESTAURANT_HEADER, resolveHost } from "@/lib/tenant-resolve";
+import { AREA_HEADER, RESTAURANT_HEADER, resolveHost } from "@/lib/tenant-resolve";
 
 /**
  * Every request: works out which restaurant it is for and passes it on in a header the server trusts.
@@ -18,8 +18,10 @@ export async function middleware(req: NextRequest) {
   const respond = (rid: string | null, res?: NextResponse) => {
     if (!res) {
       const h = new Headers(req.headers);
-      h.delete(RESTAURANT_HEADER); // never trust one sent by the browser
+      h.delete(RESTAURANT_HEADER); // never trust these from the browser
+      h.delete(AREA_HEADER);
       if (rid) h.set(RESTAURANT_HEADER, rid);
+      if (staffArea && !platformArea) h.set(AREA_HEADER, "staff");
       res = NextResponse.next({ request: { headers: h } });
     }
     pending.forEach(({ name, value, options }) => res!.cookies.set(name, value, options));

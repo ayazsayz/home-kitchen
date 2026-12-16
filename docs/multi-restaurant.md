@@ -91,10 +91,36 @@ Open `/platform` on any address and sign in. Restaurant owners who open it get "
 
 The login page accepts `?next=/platform` (only `/admin…` or `/platform…` paths) to come back after signing in.
 
+## Branches (Phase 2)
+
+### Data (migration 022)
+
+| What | Where |
+| --- | --- |
+| Opening per branch | `branches.is_open`, `branches.hours` (null = the restaurant's hours), `map_lat/map_lng`; phone and address on the branch override the restaurant's |
+| Menu per branch | `branch_menu (branch_id, menu_item_id, price, price_foodpanda, available)`: only what differs. A null price means the menu price; `available = false` means sold out at that branch |
+| Delivery areas | `delivery_zones.branch_id`. Null means the area is served by every branch |
+| Stock per branch | `stock_levels (branch_id, stock_item_id, qty)`. `stock_items.qty` stays the total across all branches. Stock moves carry `branch_id`: completed orders take from the order's branch, received purchases add to the purchase's branch |
+| Staff per branch | `staff.branch_ids`. Null or empty means all branches. Order and delivery rules (`in_my_branches`) hide other branches' orders from staff limited to some branches |
+
+### Which branch
+
+`src/lib/branch.ts` decides the branch for each request.
+
+- **Customers:** the branch picked in "📍 Ordering from" on the menu. It appears only when there are 2 or more branches, and is remembered in the `hk_branch` cookie. Otherwise they get the main branch. An order can also say `branch_id`.
+- **Staff:** the branch chosen in the menu-bar switcher (`hk_staff_branch` cookie), limited to their own branches.
+  - Unlimited staff can choose "All branches": boards show every branch, and POS orders go to the main branch.
+  - Staff with only one branch don't see a switcher.
+- **What it affects:** `getSettings()`, `getMenu()`, `getZones()` and `getAvailability()` apply the request's branch (its opening, hours, prices, sold-out marks, delivery areas and slot counts). The order API and order edits use the order's branch prices.
+
 ## Tests
 
 - `tests/e2e/40-tenant-isolation.test.js`: database security between two restaurants.
 - `tests/e2e/50-tenant-routing.test.js`: the web address picks the restaurant; customer and staff screens stay separate.
+- `tests/e2e/70-branches.test.js`:
+  - customer branch choice, branch prices and sold-out dishes, branch-only delivery areas;
+  - stock taken from the order's branch, a switched-off branch;
+  - staff switcher and board filter, POS in a branch, a cook limited to one branch.
 - `tests/e2e/60-platform-onboarding.test.js`:
   - who can open the portal;
   - creating a restaurant (and the failure cases);
@@ -109,7 +135,18 @@ The login page accepts `?next=/platform` (only `/admin…` or `/platform…` pat
    - reads and files locked down (migration 021). ✅
 3. **Onboarding:** platform portal with restaurant list, "New restaurant" and status changes. ✅
 
-**Phase 1 is complete.** Next:
-- **Phase 2 — branches in the screens:** branch switcher; per-branch menu prices and availability, stock, hours and delivery areas; staff per branch; reports per branch or combined.
+**Phase 1 is complete.**
+
+**Phase 2 — branches:**
+1. Branch data, the customer branch picker, the staff branch switcher, boards and POS per branch, prices / availability / areas / stock per branch, and staff limited to branches (migration 022). ✅
+2. Managing branches in the screens:
+   - Settings → Branches (add, rename, open / close, hours, phone, address);
+   - Menu → per-branch price and sold-out;
+   - Staff → which branches;
+   - Delivery areas → branch;
+   - Stock → per-branch quantities.
+3. Reports per branch or combined: Sales 360, day closing per branch, rider cash.
+
+**Later phases:**
 - **Phase 3 — rest of the portal:** plans and limits, page access per plan, log in as a restaurant (with audit log), usage dashboard, announcements.
 - **Phase 4 — billing:** subscriptions, invoices, payments, overdue handling.

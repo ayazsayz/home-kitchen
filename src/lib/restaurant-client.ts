@@ -10,3 +10,12 @@ export function setClientRestaurant(v: string) {
 export function clientRestaurantId() {
   return rid;
 }
+
+let branch: string | null = null;
+/** The branch chosen in the menu bar; null = every branch. */
+export function setClientBranch(v: string | null) {
+  branch = v;
+}
+export function clientBranchId() {
+  return branch;
+}

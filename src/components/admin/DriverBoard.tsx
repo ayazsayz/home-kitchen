@@ -11,7 +11,7 @@ import { withSettingDefaults } from "@/lib/settings";
 import type { Role } from "@/lib/roles";
 import type { Order, Settings } from "@/lib/types";
 import { CashPanel, useDriverCash } from "./CashHandovers";
-import { clientRestaurantId } from "@/lib/restaurant-client";
+import { clientBranchId, clientRestaurantId } from "@/lib/restaurant-client";
 
 /**
  * Phone screen for delivery drivers: pick up ready orders, open the map, call/WhatsApp the
@@ -32,12 +32,13 @@ export default function DriverBoard({ role, userId, name }: { role: Role; userId
     const h = businessDayEnd(s);
     const since = bizStartIso(bizToday(s?.timezone, h), s?.timezone, h);
     // Drivers only receive rows the database allows them to see (ready & unassigned, or theirs).
-    const { data } = await db
+    let q = db
       .from("orders")
       .select("*, order_items(*)")
       .eq("order_type", "delivery")
-      .or(`status.in.(ready,out_for_delivery),and(status.eq.completed,delivered_at.gte.${since})`)
-      .order("created_at");
+      .or(`status.in.(ready,out_for_delivery),and(status.eq.completed,delivered_at.gte.${since})`);
+    if (clientBranchId()) q = q.eq("branch_id", clientBranchId()!);
+    const { data } = await q.order("created_at");
     setOrders((data ?? []).map((o) => normaliseOrder(o) as Order));
     setTick((n) => n + 1);
   }, [db]);

@@ -4,6 +4,7 @@ import { currentStaff } from "@/lib/require-staff";
 import { NextResponse } from "next/server";
 import { features } from "@/lib/mode";
 import { requestDb } from "@/lib/tenant";
+import { atBranch, branchOverrides, branches as listBranches, customerBranch, settingsAtBranch, staffBranch } from "@/lib/branch";
 import { currencyOf, money, roundMoney } from "@/lib/format";
 import { normalisePhone, validPhone } from "@/lib/region";
 import { isDeal, resolveOptions, type MenuLite } from "@/lib/options";
@@ -29,6 +30,8 @@ type Body = {
   scheduled_for?: string | null;
   promo_code?: string;
   location?: { lat: number; lng: number } | null;
+  /** customer's branch (else their branch cookie, else the main branch) */
+  branch_id?: string;
   items?: { id: string; qty: number; choiceIds?: string[] }[];
   lang?: string;
   /** set by the staff "New order" screen */
@@ -106,9 +109,16 @@ export async function POST(req: Request) {
     if (dup) return bad(`foodpanda order ${fpRef} is already in (our order #${dup.order_no}).`, 409);
   }
 
+  // which branch: staff → the branch chosen in their menu bar; customers → the one they picked (or main)
+  const allBranches = await listBranches();
+  const branch = staff
+    ? (await staffBranch(staff)).branch ?? allBranches.find((b) => b.is_main) ?? allBranches[0]
+    : allBranches.find((b) => b.id === body.branch_id) ?? (await customerBranch());
+  if (!branch) return bad("Restaurant not configured", 500);
+
   const { data: settingsRow, error: sErr } = await db.from("settings").select("*").single();
   if (sErr || !settingsRow) return bad("Restaurant not configured", 500);
-  const settings = withSettingDefaults(settingsRow);
+  const settings = settingsAtBranch(withSettingDefaults(settingsRow), branch);
   const cur = currencyOf(settings);
   const phone = fp && !rawPhone ? "" : normalisePhone(rawPhone, settings.phone_country_code).slice(0, 20);
   if (phone && !validPhone(phone)) return bad("Please enter a valid mobile number");
@@ -119,7 +129,7 @@ export async function POST(req: Request) {
   const round = (n: number) => roundMoney(n, cur.decimals);
 
   // ----- when: ASAP or a scheduled slot -----
-  const avail = await getAvailability(settings);
+  const avail = await getAvailability(settings, branch.id);
   let scheduledFor: string | null = null;
   if (body.scheduled_for) {
     const key = (() => {
@@ -155,7 +165,8 @@ export async function POST(req: Request) {
   let zoneName = "";
   let minOrder = Number(settings.min_order) || 0;
   if (type === "delivery" && !fp) {
-    const { data: zones } = await db.from("delivery_zones").select("*").eq("active", true);
+    const { data: zoneRows } = await db.from("delivery_zones").select("*").eq("active", true);
+    const zones = (zoneRows ?? []).filter((z) => !z.branch_id || z.branch_id === branch.id);
     if (zones && zones.length) {
       const zone = zones.find((z) => z.id === body.zone_id);
       if (!zone) return NextResponse.json({ error: "Please choose your delivery area", code: "zone_required" }, { status: 400 });
@@ -169,24 +180,25 @@ export async function POST(req: Request) {
 
   // ----- items + options -----
   const ids = [...new Set(lines.map((l) => l.id))];
-  const { data: menu, error: mErr } = await db
+  const { data: menuRows, error: mErr } = await db
     .from("menu_items")
-    .select("id, name, price, available, option_groups, daily_limit, cost, deal")
+    .select("id, name, price, available, option_groups, daily_limit, cost, deal, price_foodpanda")
     .in("id", ids);
   if (mErr) return bad("Could not load menu", 500);
+  const ov = await branchOverrides(branch.id); // this branch's prices and sold-out marks
+  const menu = atBranch(menuRows ?? [], ov);
   // Deals: look up the dishes inside them
   let whole: Map<string, MenuLite> | undefined;
   if ((menu ?? []).some((m) => isDeal(m as { deal?: DealConfig | null }))) {
     const { data: all } = await db.from("menu_items").select("id, name, price, available, cost");
-    whole = new Map((all ?? []).map((x) => [x.id, { id: x.id, name: x.name, price: Number(x.price), available: x.available, cost: x.cost == null ? null : Number(x.cost) }]));
+    whole = new Map(atBranch(all ?? [], ov).map((x) => [x.id, { id: x.id, name: x.name, price: Number(x.price), available: x.available, cost: x.cost == null ? null : Number(x.cost) }]));
   }
 
   const byId = new Map(menu!.map((m) => [m.id, m]));
   // foodpanda prices (only when set on the dish)
   const fpPrice = new Map<string, number>();
   if (fp) {
-    const { data: fpRows } = await db.from("menu_items").select("id, price_foodpanda").in("id", ids);
-    for (const x of fpRows ?? []) if (x.price_foodpanda != null) fpPrice.set(x.id, Number(x.price_foodpanda));
+    for (const x of menu) if (x.price_foodpanda != null) fpPrice.set(x.id, Number(x.price_foodpanda));
   }
   const orderItems = [];
   for (const l of lines) {
@@ -268,6 +280,7 @@ export async function POST(req: Request) {
 
   const row = {
       order_type: type,
+      branch_id: branch.id,
       customer_name: name,
       customer_phone: phone,
       address: type === "delivery" ? address : "",

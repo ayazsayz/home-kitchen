@@ -4,7 +4,24 @@ import { usePathname } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase";
 import { NAV, ROLES, type Role } from "@/lib/roles";
 
-export default function AdminNav({ role, name }: { role: Role; name: string }) {
+type BranchOpt = { id: string; name: string };
+
+/** Pick the branch to work in (only shown when the restaurant has more than one branch). */
+function BranchSwitcher({ branches, branch, canSeeAll }: { branches: BranchOpt[]; branch: string | null; canSeeAll: boolean }) {
+  if (branches.length < 2) return null;
+  return (
+    <select aria-label="Branch" className="mr-2 shrink-0 rounded-lg border border-line bg-paper px-2 py-1 text-sm font-semibold" value={branch ?? "all"}
+      onChange={(e) => {
+        document.cookie = `hk_staff_branch=${e.target.value}; path=/; max-age=31536000; samesite=lax`;
+        window.location.reload();
+      }}>
+      {canSeeAll && <option value="all">All branches</option>}
+      {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+    </select>
+  );
+}
+
+export default function AdminNav({ role, name, branches = [], branch = null, canSeeAll = false }: { role: Role; name: string; branches?: BranchOpt[]; branch?: string | null; canSeeAll?: boolean }) {
   const links = NAV.filter((n) => n.roles.includes(role));
   const path = usePathname();
   async function logout() {
@@ -20,6 +37,7 @@ export default function AdminNav({ role, name }: { role: Role; name: string }) {
     <nav className="no-print sticky top-0 z-20 border-b border-line bg-paper">
       <div className="mx-auto flex max-w-6xl items-center gap-1 overflow-x-auto px-4 py-2">
         <span className="mr-3 shrink-0 font-bold text-brand">Kitchen</span>
+        <BranchSwitcher branches={branches} branch={branch} canSeeAll={canSeeAll} />
         {links.map((l) => (
           <Link
             key={l.href}
