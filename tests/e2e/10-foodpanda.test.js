@@ -2,7 +2,7 @@
 const { chromium } = require("playwright");
 const { BASE, sql, check, finish } = require("./lib");
 (async () => {
-  sql("delete from orders; delete from expenses; delete from delivery_zones; update menu_items set available=true, option_groups='[]', price_foodpanda=null; update settings set is_open=true, foodpanda_commission=0, timezone='Asia/Karachi', currency='PKR', currency_decimals=0, country='PK', phone_country_code='92', loyalty_enabled=false");
+  sql("delete from orders; delete from expenses; delete from delivery_zones; delete from menu_items where deal is not null; update menu_items set available=true, option_groups='[]', price_foodpanda=null; update settings set is_open=true, foodpanda_commission=0, timezone='Asia/Karachi', currency='PKR', currency_decimals=0, country='PK', phone_country_code='92', loyalty_enabled=false");
   sql("insert into delivery_zones (name, fee, active) values ('DHA', 150, true)");
   const b = await chromium.launch();
   const o = await (await b.newContext({ viewport: { width: 1440, height: 900 } })).newPage();

@@ -2,7 +2,7 @@
 const { execSync } = require("child_process");
 const BASE = process.env.APP_URL || "http://127.0.0.1:3000";
 /** run SQL on the test database (PG* environment variables) */
-const sql = (q) => execSync(`psql -XtAc "${q.replace(/"/g, '\\"')}"`).toString().trim();
+const sql = (q) => execSync(`psql -XqtAc "${q.replace(/"/g, '\\"')}"`).toString().trim();
 let failures = 0;
 const check = (c, m) => { console.log(`${c ? "PASS" : "FAIL"}  ${m}`); if (!c) failures++; };
 const failed = () => failures;
