@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [uat]
+  pull_request:
+    branches: [uat, main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      TEST_DB: kitchen_test
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      - name: Test database, PostgREST and auth stand-in
+        run: npm run test:e2e:setup
+      - name: Build
+        run: npm run build
+      - name: Start app
+        run: |
+          nohup npx next start -p 3000 > /tmp/next.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:3000/ >/dev/null && break; sleep 1; done
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+      - name: End-to-end tests
+        env:
+          PGDATABASE: kitchen_test
+        run: npm run test:e2e
+      - name: Logs
+        if: failure()
+        run: |
+          echo "--- next"; tail -100 /tmp/next.log || true
+          echo "--- postgrest"; tail -50 /tmp/pgrst-test.log || true
+          echo "--- gateway"; tail -50 /tmp/gateway-test.log || true
