@@ -2,7 +2,7 @@
 // owner and confirmed / rejected in the portal, payments recorded by the platform, one-off and void invoices,
 // paid-until moving on, the red bar, the paused Plan page, and who may do what.
 const { chromium } = require("playwright");
-const { BASE, sql, check, login, finish } = require("./lib");
+const { BASE, sql, check, login, finish, PLATFORM, HOSTS, platformLogin } = require("./lib");
 
 const ADMIN = "88888888-8888-8888-8888-888888888888";
 const cleanup = () => {
@@ -16,7 +16,7 @@ const status = () => sql("select status from restaurants where slug = 'bill-bist
   cleanup();
   sql(`insert into auth.users (id, email, encrypted_password) values ('${ADMIN}', 'billing@platform.test', 'secret123')`);
   sql(`insert into platform_admins (user_id) values ('${ADMIN}') on conflict do nothing`);
-  const b = await chromium.launch();
+  const b = await chromium.launch({ args: HOSTS });
   const newPage = async () => {
     const p = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
     p.on("pageerror", (e) => check(false, "page error: " + e.message));
@@ -30,8 +30,8 @@ const status = () => sql("select status from restaurants where slug = 'bill-bist
 
   // ---- a new restaurant on Basic with a 3-day trial
   const a = await newPage();
-  await login(a, "billing@platform.test");
-  await a.goto(`${BASE}/platform`);
+  await platformLogin(a, "billing@platform.test");
+  await a.goto(`${PLATFORM}/platform`);
   const basic = sql("select id from plans where code = 'basic'");
   const made = await api(a, "/api/platform/restaurants", "POST", { name: "Bill Bistro", slug: "bill-bistro", country: "PK", status: "trial", ownerName: "Bill", ownerEmail: "bill@test.com", ownerPassword: "secret123", planId: basic, trialDays: 3 });
   check(made.status === 200, `restaurant created (${made.status} ${JSON.stringify(made.body)})`);
@@ -108,12 +108,15 @@ const status = () => sql("select status from restaurants where slug = 'bill-bist
   // a support login still gets in
   const sup = await api(a, "/api/platform/support", "POST", { restaurant_id: rid, reason: "Check before unpausing" });
   check(sup.status === 200, "support login on a paused restaurant");
-  await a.goto(`${BASE}/admin/menu`);
+  await a.goto(sup.body.url); // one-time sign-in on the restaurant's address
+  const RA = new URL(a.url()).origin;
+  await a.goto(`${RA}/admin/menu`);
   check(a.url().endsWith("/admin/menu"), "…can still open its screens");
+  await a.goto(`${PLATFORM}/platform`);
   await api(a, "/api/platform/support/end", "POST");
 
   // platform records the payment it received → active again
-  await a.goto(`${BASE}/platform`);
+  await a.goto(`${PLATFORM}/platform`);
   await a.click("[data-testid=tab-billing]");
   await a.click("[data-testid=invoice]:has-text('Set-up and menu entry') button:has-text('Record payment')");
   await a.fill("[aria-label='Payment reference']", "BANK-77");
@@ -134,7 +137,7 @@ const status = () => sql("select status from restaurants where slug = 'bill-bist
   check(status() === "active", "void invoices never make a restaurant overdue");
 
   // ---- who can't
-  check((await api(o, "/api/platform/invoices", "GET")).status === 403, "owners can't use the portal billing API");
+  check((await api(o, "/api/platform/invoices", "GET")).status === 404, "owners can't use the portal billing API (not on their address)");
   check((await api(o, "/api/admin/billing", "POST", { invoice_id: sql("select id from invoices where status = 'paid' limit 1"), amount: 1, method: "bank", reference: "x" })).status === 409, "can't report a payment for a paid invoice");
   await api(a, "/api/platform/invoices", "POST", { restaurant_id: sql("select id from restaurants where is_default"), description: "Other shop", amount: 50, currency: "PKR", due_at: due });
   const other = sql("select id from invoices where description = 'Other shop'");

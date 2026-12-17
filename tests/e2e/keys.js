@@ -11,6 +11,7 @@ SUPABASE_SERVICE_ROLE_KEY=${jwt({ role: "service_role", iss: "test", exp })}
 CRON_SECRET=testsecret
 PLATFORM_DOMAIN=${process.env.PLATFORM_DOMAIN || "test.local"}
 TENANT_CACHE_SECONDS=1
+PLATFORM_HOST=admin.test.local
 BILLING_PAYMENT_PROVIDER=stripe
 BILLING_STRIPE_SECRET_KEY=sk_test_standin
 BILLING_STRIPE_API_BASE=http://127.0.0.1:${gw}/stripe/v1`);

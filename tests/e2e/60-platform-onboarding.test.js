@@ -1,7 +1,7 @@
 // Platform portal: only platform admins get in; a new restaurant (branch, settings, owner login) is created in one go
 // and works straight away at its own address; suspending it stops customer orders.
 const { chromium } = require("playwright");
-const { BASE, sql, check, finish } = require("./lib");
+const { BASE, sql, check, finish, PLATFORM, HOSTS, platformLogin } = require("./lib");
 
 const port = new URL(BASE).port || "80";
 const KEBAB = `http://kebab.test.local:${port}`;
@@ -20,7 +20,7 @@ const cleanup = () => sql("delete from restaurants where slug = 'kebab'; delete 
   sql("insert into auth.users (id, email, encrypted_password) values ('55555555-5555-5555-5555-555555555555', 'admin@platform.test', 'secret123')");
   sql("insert into platform_admins (user_id) values ('55555555-5555-5555-5555-555555555555')");
 
-  const b = await chromium.launch({ args: ["--host-resolver-rules=MAP *.test.local 127.0.0.1"] });
+  const b = await chromium.launch({ args: HOSTS });
   const newPage = async () => {
     const p = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
     p.on("pageerror", (e) => check(false, "page error: " + e.message));
@@ -28,24 +28,44 @@ const cleanup = () => sql("delete from restaurants where slug = 'kebab'; delete 
     return p;
   };
 
-  // ---- who gets in
+  // ---- who gets in (the portal has its own address and sign-in: PLATFORM_HOST)
   const anon = await newPage();
-  await anon.goto(`${BASE}/platform`);
-  check(anon.url().includes("/admin/login") && anon.url().includes("next=/platform"), "signed-out visitors go to the login page");
+  await anon.goto(`${PLATFORM}/platform`);
+  check(anon.url() === `${PLATFORM}/platform/login`, "signed-out visitors go to the platform's own sign-in");
   const api = await anon.evaluate(async () => (await fetch("/api/platform/restaurants")).status);
   check(api === 403, `platform API refuses signed-out visitors (${api})`);
+  await anon.goto(`${PLATFORM}/menu`);
+  check(anon.url() === `${PLATFORM}/platform/login`, "the platform address shows nothing but the portal");
+  const apiOnPlatform = await anon.evaluate(async () => (await fetch("/api/orders", { method: "POST", body: "{}" })).status);
+  check(apiOnPlatform === 404, "…not even restaurant APIs");
+  const r404 = await anon.goto(`${BASE}/platform`);
+  check(r404.status() === 404, "restaurant addresses don't show the portal");
+  const r404api = await anon.evaluate(async () => (await fetch("/api/platform/me")).status);
+  check(r404api === 404, "…nor its APIs");
 
   const owner = await newPage();
+  await owner.goto(`${PLATFORM}/platform/login`);
+  await owner.fill("input[type=email]", "owner@test.com");
+  await owner.fill("input[type=password]", "secret123");
+  await owner.click("button:has-text('Sign in')");
+  await owner.waitForSelector("[data-testid=platform-login] [role=alert]");
+  check((await owner.textContent("[data-testid=platform-login] [role=alert]")).includes("isn't a platform user"), "a restaurant owner can't sign in to the portal");
+  check(owner.url().endsWith("/platform/login"), "…and stays signed out there");
   await signIn(owner, BASE, "owner@test.com");
-  await owner.goto(`${BASE}/platform`);
-  check(await owner.isVisible("[data-testid=platform-no-access]"), "a restaurant owner isn't let into the platform portal");
   const ownerApi = await owner.evaluate(async () => (await fetch("/api/platform/restaurants", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status);
-  check(ownerApi === 403, "…nor can they create restaurants through the API");
+  check(ownerApi === 404, "…nor create restaurants through the API on their own address");
 
   const p = await newPage();
-  await signIn(p, BASE, "admin@platform.test", "secret123", "/platform");
+  await platformLogin(p, "admin@platform.test");
   await p.waitForSelector("[data-testid=platform]");
-  check(p.url().endsWith("/platform"), "platform admin lands back on the portal after login");
+  check(p.url() === `${PLATFORM}/platform`, "platform admin signs in on the portal's address");
+  const elsewhere = await newPage();
+  await elsewhere.goto(`${BASE}/admin/login`);
+  await elsewhere.fill("input[type=email]", "admin@platform.test");
+  await elsewhere.fill("input[type=password]", "secret123");
+  await elsewhere.click("button:has-text('Sign in')");
+  await elsewhere.waitForURL((u) => u.host.startsWith("admin.test.local"));
+  check(elsewhere.url().startsWith(`${PLATFORM}/platform`), "a platform user signing in at a restaurant address is sent to the portal");
   check((await p.locator("[data-testid=platform-row]").count()) >= 1, "portal lists the existing restaurants");
 
   // ---- create a restaurant

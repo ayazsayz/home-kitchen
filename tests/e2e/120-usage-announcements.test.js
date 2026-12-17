@@ -1,7 +1,7 @@
 // Portal Usage tab (numbers and "needs a look") and announcements to restaurants' staff screens:
 // targeting by role and plan, scheduling, dismissing (counted in the portal), ending, and the audit log.
 const { chromium } = require("playwright");
-const { BASE, sql, check, login, finish } = require("./lib");
+const { BASE, sql, check, login, finish, PLATFORM, HOSTS, platformLogin } = require("./lib");
 
 const ADMIN = "77777777-7777-7777-7777-777777777777";
 const COOK = "77777777-7777-7777-7777-777777777778";
@@ -19,7 +19,7 @@ const cleanup = () => {
   sql(`insert into staff (user_id, name, email, role, active, restaurant_id) values ('${COOK}', 'Cook 120', 'cook120@test.com', 'cook', true, '${rid}')`);
   sql(`insert into restaurants (id, slug, name, status, plan_id, trial_ends_at) values ('${TRIAL}', 'trial-120', 'Trial Grill', 'trial', (select id from plans where code = 'basic'), now() + interval '2 days 1 hour')`);
 
-  const b = await chromium.launch();
+  const b = await chromium.launch({ args: HOSTS });
   const newPage = async () => {
     const p = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
     p.on("pageerror", (e) => check(false, "page error: " + e.message));
@@ -29,8 +29,8 @@ const cleanup = () => {
 
   // ---- usage
   const a = await newPage();
-  await login(a, "usage@platform.test");
-  await a.goto(`${BASE}/platform`);
+  await platformLogin(a, "usage@platform.test");
+  await a.goto(`${PLATFORM}/platform`);
   await a.click("[data-testid=tab-usage]");
   await a.waitForSelector("[data-testid=usage-dashboard]");
   const orders30 = sql("select count(*) from orders where status <> 'rejected' and created_at >= now() - interval '29 days'");
@@ -95,7 +95,7 @@ const cleanup = () => {
   check(!(await o.isVisible("text=Maintenance tonight")), "ended announcement disappears");
 
   const staffCall = await o.evaluate(async () => (await fetch("/api/platform/announcements", { method: "POST", headers: { "content-type": "application/json" }, body: '{"title":"x"}' })).status);
-  check(staffCall === 403, "restaurant staff can't publish announcements");
+  check(staffCall === 404, "restaurant staff can't publish announcements (the portal API isn't on their address)");
   let direct = "";
   try { sql("set role authenticated; select count(*) from announcements"); } catch (e) { direct = String(e.stderr || e.message); }
   check(/permission denied/.test(direct), "announcements aren't readable directly through the API");

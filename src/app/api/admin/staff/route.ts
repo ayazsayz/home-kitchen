@@ -40,6 +40,7 @@ export async function POST(req: Request) {
   if (sErr) {
     await db.auth.admin.deleteUser(data.user.id).catch(() => {});
     const limit = planLimitMessage(sErr.message);
+    if (sErr.message.includes("PLATFORM_USER")) return bad("This email belongs to a platform user and can't be restaurant staff", 409);
     return limit ? bad(limit, 403) : bad("Could not save staff member", 500);
   }
   return NextResponse.json({ ok: true, user_id: data.user.id });

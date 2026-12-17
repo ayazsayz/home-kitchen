@@ -293,6 +293,41 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
   - `/api/platform/invoices`, `/api/platform/invoices/[id]`, `/api/platform/invoices/[id]/payments`, `/api/platform/payments/[id]`, `/api/platform/billing/run` (portal);
   - `POST /api/admin/billing` (owner reports a payment).
 
+## Platform separation (Phase 5 steps 1–2, migration 028)
+
+### Platform users and restaurant staff are different people
+- A database rule (`keep_platform_separate()`) refuses to:
+  - add a platform user (`platform_admins`) as a restaurant's staff member;
+  - make a restaurant staff member a platform user.
+- The only exception is the temporary support-login row (`staff.support_until`).
+- Overlaps that already existed are not changed; the query at the end of 028 lists them.
+- Restaurant sub-domains are matched without caring about capitals (unique `lower(slug)`).
+
+### The portal's own address: `PLATFORM_HOST` (e.g. `admin.itechouse.com`)
+- **When set:**
+  - the portal (`/platform`, `/api/platform`) only opens on that address, and restaurant addresses return 404 for it;
+  - the platform address shows nothing else: pages redirect to `/platform` and other APIs return 404. Exceptions: `/api/billing/*` (payment webhooks) and `/api/cron/*`;
+  - its own sign-in is at **`/platform/login`**, which signs restaurant staff straight back out ("isn't a platform user");
+  - sessions are per address, so a platform session and a restaurant session are never the same cookie;
+  - a platform user who signs in at a restaurant address is sent to the portal.
+- **When empty** (one-address installs, development), everything works as before on any address.
+- Helpers: `src/lib/platform-host.ts`.
+
+### Support login across addresses
+- With `PLATFORM_HOST` set, **Log in** makes a one-time sign-in link (Supabase `generateLink` → `verifyOtp`) for the restaurant's own address. That address is chosen in this order:
+  1. its custom domain;
+  2. `DEFAULT_RESTAURANT_URL` for the original install;
+  3. `<slug>.<PLATFORM_DOMAIN>`.
+- `/api/support/enter` signs the admin in there, only while their support login is running.
+- **End support login** (`/api/admin/support/end`) removes the support login, signs out of the restaurant address, and returns to the portal, where the admin is still signed in.
+- In the portal, "Go back to it" makes a new link (`/api/platform/support/resume`).
+- An expired support login is sent to the portal's address.
+
+### Setting it up
+1. Add a domain for the portal in Vercel (e.g. `admin.itechouse.com`) and set `PLATFORM_HOST` to it.
+2. Optional: set `DEFAULT_RESTAURANT_URL` (e.g. `https://the-burger-rack.vercel.app`) so support logins for the original restaurant open there.
+3. Platform users then sign in at `https://admin.itechouse.com/platform/login`.
+
 ## Tests
 
 - `tests/e2e/40-tenant-isolation.test.js`: database security between two restaurants.
@@ -339,6 +374,14 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
   - pay by card: cancel, then pay and return;
   - a webhook that only claims "paid" isn't trusted; a real webhook → paid; a missed webhook is caught by the daily job;
   - checkout for the balance only, no double payments, and no paying another restaurant's invoice.
+- **All platform tests** run with `PLATFORM_HOST=admin.test.local`: `lib.js` provides `PLATFORM`, `platformLogin()`, and `HOSTS`, which maps `*.test.local` to this machine. `gateway.js` provides `generate_link` and `verify` for support hand-offs.
+- `tests/e2e/60-platform-onboarding.test.js` also checks:
+  - the portal only on its address, with its own sign-in;
+  - staff refused there, and platform users sent there.
+- `tests/e2e/110-support-login.test.js` also checks:
+  - hand-off to the restaurant's own address with a one-time link; a made-up link fails;
+  - ending signs out of the restaurant address;
+  - the database refuses overlaps.
 - `tests/e2e/60-platform-onboarding.test.js`:
   - who can open the portal;
   - creating a restaurant (and the failure cases);
@@ -370,5 +413,12 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
 **Phase 4 — billing:**
 1. Invoices, manual and reported payments, overdue and pause, and a daily billing job (migration 026). ✅
 2. Pay invoices online by card (migration 027). ✅ — Phase 4 complete.
+
+**Phase 5 — platform separation and team:**
+1. Database rule keeping platform users and staff apart (migration 028). ✅
+2. Portal on its own address with its own sign-in, and support hand-off (`PLATFORM_HOST`). ✅
+3. Deploy the portal as its own Vercel project (platform-only app mode).
+4. Team tab: invite and deactivate platform users, with roles (super admin, admin, billing, support, viewer).
+5. Hardening: two-step sign-in, shorter sessions, optional IP allow-list.
 
 **Later phases:**

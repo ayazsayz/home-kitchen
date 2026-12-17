@@ -1,7 +1,7 @@
 // Paying invoices by card (stand-in Stripe from gateway.js): cancel, pay and return, the webhook, a missed webhook
 // picked up by the billing job, paying only the balance, and forged webhooks changing nothing.
 const { chromium } = require("playwright");
-const { BASE, sql, check, login, finish } = require("./lib");
+const { BASE, sql, check, login, finish, PLATFORM, HOSTS, platformLogin } = require("./lib");
 
 const ADMIN = "99999999-9999-9999-9999-999999999999";
 const cleanup = () => {
@@ -13,7 +13,7 @@ const cleanup = () => {
   cleanup();
   sql(`insert into auth.users (id, email, encrypted_password) values ('${ADMIN}', 'cardadmin@platform.test', 'secret123')`);
   sql(`insert into platform_admins (user_id) values ('${ADMIN}') on conflict do nothing`);
-  const b = await chromium.launch();
+  const b = await chromium.launch({ args: HOSTS });
   const newPage = async () => {
     const p = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
     p.on("pageerror", (e) => check(false, "page error: " + e.message));
@@ -26,8 +26,8 @@ const cleanup = () => {
   }, [url, method, body]);
 
   const a = await newPage();
-  await login(a, "cardadmin@platform.test");
-  await a.goto(`${BASE}/platform`);
+  await platformLogin(a, "cardadmin@platform.test");
+  await a.goto(`${PLATFORM}/platform`);
   await api(a, "/api/platform/restaurants", "POST", { name: "Card Cafe", slug: "card-cafe", country: "PK", status: "active", ownerName: "Cara", ownerEmail: "card@test.com", ownerPassword: "secret123", planId: sql("select id from plans where code = 'basic'"), trialDays: 0 });
   const rid = sql("select id from restaurants where slug = 'card-cafe'");
   await api(a, "/api/platform/billing/run", "POST");

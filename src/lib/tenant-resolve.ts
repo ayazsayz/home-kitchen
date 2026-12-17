@@ -40,7 +40,7 @@ export async function resolveHost(host: string): Promise<Resolved> {
   let value: Resolved;
   const slug = slugFromHost(h);
   if (slug) {
-    value = (await rest<NonNullable<Resolved>>(`restaurants?${COLS}&slug=eq.${encodeURIComponent(slug)}`))[0] ?? null;
+    value = (await rest<NonNullable<Resolved>>(`restaurants?${COLS}&slug=ilike.${encodeURIComponent(slug)}`))[0] ?? null;
   } else {
     const dom = await rest<{ restaurant_id: string }>(`restaurant_domains?select=restaurant_id&domain=eq.${encodeURIComponent(h)}`);
     value = dom[0]
