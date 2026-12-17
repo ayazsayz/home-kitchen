@@ -4,6 +4,8 @@ import { supabaseBrowser } from "@/lib/supabase";
 import type { RestaurantRow } from "@/lib/platform";
 import type { Plan } from "@/lib/plans";
 import PlansEditor from "./PlansEditor";
+import AuditLog from "./AuditLog";
+import type { AuditRow } from "@/lib/support";
 
 const STATUSES = ["trial", "active", "overdue", "suspended", "cancelled"] as const;
 const TONE: Record<string, string> = {
@@ -34,10 +36,31 @@ function Use({ used, max }: { used: number; max: number | null }) {
   return <span className={pct >= 1 ? "font-semibold text-red-700" : pct >= 0.8 ? "text-amber-700" : ""}>{used}{max != null && <span className="text-muted"> / {max}</span>}</span>;
 }
 
-export default function PlatformHome({ email, rows: initial, domain, countries, plans: initialPlans }: { email: string; rows: RestaurantRow[]; domain: string; countries: { code: string; label: string }[]; plans: Plan[] }) {
+type Support = { restaurantId: string; until: string } | null;
+export default function PlatformHome({ email, rows: initial, domain, countries, plans: initialPlans, audit, support, expired = false }: {
+  email: string; rows: RestaurantRow[]; domain: string; countries: { code: string; label: string }[]; plans: Plan[]; audit: AuditRow[]; support: Support; expired?: boolean;
+}) {
   const [rows, setRows] = useState(initial);
   const [plans, setPlans] = useState(initialPlans);
-  const [tab, setTab] = useState<"restaurants" | "plans">("restaurants");
+  const [tab, setTab] = useState<"restaurants" | "plans" | "audit">("restaurants");
+  const [helpFor, setHelpFor] = useState<RestaurantRow | null>(null);
+  const [reason, setReason] = useState("");
+  const [helpErr, setHelpErr] = useState("");
+  const [active, setActive] = useState<Support>(support);
+
+  async function startSupport(e: React.FormEvent) {
+    e.preventDefault();
+    if (!helpFor) return;
+    setHelpErr("");
+    const r = await fetch("/api/platform/support", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ restaurant_id: helpFor.id, reason }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return setHelpErr(d.error || "Could not log in");
+    window.location.href = d.url;
+  }
+  async function endSupport() {
+    await fetch("/api/platform/support/end", { method: "POST" });
+    setActive(null);
+  }
   const offered = plans.filter((p) => p.active);
   const [form, setForm] = useState<Form | null>(null);
   const [slugTouched, setSlugTouched] = useState(false);
@@ -89,13 +112,35 @@ export default function PlatformHome({ email, rows: initial, domain, countries, 
       </header>
 
       <nav className="flex gap-2" aria-label="Portal sections">
-        {(["restaurants", "plans"] as const).map((t) => (
+        {(["restaurants", "plans", "audit"] as const).map((t) => (
           <button key={t} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tab === t ? "bg-brand/10 text-brand-dark" : "text-muted"}`} onClick={() => setTab(t)} data-testid={`tab-${t}`}>
-            {t === "restaurants" ? "Restaurants" : "Plans"}
+            {t === "restaurants" ? "Restaurants" : t === "plans" ? "Plans" : "Audit log"}
           </button>
         ))}
       </nav>
-      {tab === "plans" ? <PlansEditor plans={plans} onChange={(p) => { setPlans(p); refresh(); }} /> : <>
+      {expired && !active && <p className="rounded-xl bg-amber-50 px-4 py-2 text-sm text-amber-900" data-testid="support-expired">Your support login ran out and was ended.</p>}
+      {active && (
+        <p className="flex flex-wrap items-center gap-3 rounded-xl bg-sky-50 px-4 py-2 text-sm text-sky-900" data-testid="support-active">
+          🛟 You&apos;re logged in to {rows.find((r) => r.id === active.restaurantId)?.name ?? "a restaurant"} for support until {new Date(active.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.
+          <a href="/admin" className="underline">Go back to it</a>
+          <button className="underline" onClick={endSupport}>End now</button>
+        </p>
+      )}
+      {helpFor && (
+        <form onSubmit={startSupport} className="card space-y-3 p-4" data-testid="support-form">
+          <h2 className="font-bold">Log in to {helpFor.name}</h2>
+          <p className="text-sm text-muted">You&apos;ll work as the restaurant&apos;s owner for 60 minutes. The visit and the reason go in the audit log, and the owner sees that support is logged in.</p>
+          <label className="block"><span className="label">Reason</span>
+            <input id="support-reason" className="input" required minLength={3} maxLength={200} placeholder="e.g. Owner asked for help setting up the menu" value={reason} onChange={(e) => setReason(e.target.value)} />
+          </label>
+          {helpErr && <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">{helpErr}</p>}
+          <div className="flex gap-2">
+            <button className="btn">Log in as owner</button>
+            <button type="button" className="btn-ghost" onClick={() => setHelpFor(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
+      {tab === "audit" ? <AuditLog initial={audit} restaurants={rows.map((r) => ({ id: r.id, name: r.name }))} plans={plans} /> : tab === "plans" ? <PlansEditor plans={plans} onChange={(p) => { setPlans(p); refresh(); }} /> : <>
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[["Restaurants", rows.length], ["Live", live.length], ["On trial", rows.filter((r) => r.status === "trial").length], ["Orders (30 days)", rows.reduce((n, r) => n + r.orders30, 0)]].map(([k, v]) => (
           <div key={k as string} className="card p-4">
@@ -187,6 +232,7 @@ Password: ${created.ownerPassword}`}</pre>
               <th className="p-3 text-right font-medium">Orders 30d</th>
               <th className="p-3 text-right font-medium">Sales 30d</th>
               <th className="p-3 font-medium">Last order</th>
+              <th className="p-3" />
             </tr>
           </thead>
           <tbody>
@@ -221,6 +267,10 @@ Password: ${created.ownerPassword}`}</pre>
                 <td className="p-3 text-right">{fmt(r.orders30)}</td>
                 <td className="p-3 text-right">{r.currency} {fmt(r.sales30)}</td>
                 <td className="p-3">{ago(r.lastOrder)}</td>
+                <td className="p-3 text-right">
+                  <button className="whitespace-nowrap text-brand underline" aria-label={`Log in to ${r.name}`}
+                    onClick={() => { setHelpFor(r); setReason(""); setHelpErr(""); window.scrollTo({ top: 0 }); }}>Log in</button>
+                </td>
               </tr>
             ))}
           </tbody>

@@ -8,6 +8,7 @@ import { staffBranch } from "@/lib/branch";
 import { planFeatures, restaurantPlan } from "@/lib/plan-server";
 import { LIMITS } from "@/lib/plans";
 import Link from "next/link";
+import SupportBar from "@/components/admin/SupportBar";
 
 export const metadata: Metadata = {
   title: "Kitchen",
@@ -37,6 +38,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       <OfflineBar role={me?.role ?? "cook"} local={features().localServer} />
       <AdminNav role={me?.role ?? "cook"} name={me?.name ?? ""}
         branches={(sb?.allowed ?? []).map((b) => ({ id: b.id, name: b.name }))} branch={sb?.branch?.id ?? null} canSeeAll={sb?.canSeeAll ?? false} features={planFeats} />
+      {me?.support && <SupportBar until={me.support.until} />}
       {near.length > 0 && (
         <div className={`no-print px-4 py-2 text-center text-sm ${near.some((n) => n.full) ? "bg-red-50 text-red-800" : "bg-amber-50 text-amber-900"}`} data-testid="plan-warning">
           {near.some((n) => n.full) ? "Plan limit reached" : "Close to your plan's limit"}: {near.map((n) => n.label).join(", ")}.{" "}

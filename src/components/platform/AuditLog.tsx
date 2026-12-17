@@ -1,0 +1,83 @@
+"use client";
+import { useState } from "react";
+import type { AuditRow } from "@/lib/support";
+import type { Plan } from "@/lib/plans";
+
+const ACTION: Record<string, string> = {
+  support_start: "🛟 Logged in for support",
+  support_end: "Ended support login",
+  support_expired: "Support login ran out",
+  support_removed: "Support login removed",
+  restaurant_create: "Created restaurant",
+  restaurant_update: "Changed restaurant",
+  plan_create: "Created plan",
+  plan_update: "Changed plan",
+  plan_delete: "Deleted plan",
+};
+
+/** Portal → Audit log: who did what, newest first, optionally for one restaurant. */
+export default function AuditLog({ initial, restaurants, plans }: { initial: AuditRow[]; restaurants: { id: string; name: string }[]; plans: Plan[] }) {
+  const [rows, setRows] = useState(initial);
+  const [rid, setRid] = useState("");
+  const name = (id: string | null) => restaurants.find((r) => r.id === id)?.name ?? "";
+  const planName = (id: unknown) => plans.find((p) => p.id === id)?.name ?? String(id ?? "—");
+
+  async function filter(id: string) {
+    setRid(id);
+    const d = await fetch(`/api/platform/audit${id ? `?restaurant=${id}` : ""}`).then((r) => r.json()).catch(() => null);
+    if (d?.entries) setRows(d.entries);
+  }
+
+  function detail(r: AuditRow): string {
+    const d = r.details as Record<string, unknown>;
+    if (r.action === "support_start") return `Reason: ${d.reason}`;
+    if (r.action === "support_removed" && d.removed_by) return `by the restaurant (${d.removed_by})`;
+    if (r.action === "restaurant_update") {
+      return Object.entries(d).map(([k, v]) => {
+        const c = v as { from: unknown; to: unknown };
+        const show = (x: unknown) => (k === "plan_id" ? planName(x) : k === "trial_ends_at" ? (x ? String(x).slice(0, 10) : "—") : String(x ?? "—"));
+        return `${k === "plan_id" ? "plan" : k.replace("_", " ")}: ${show(c.from)} → ${show(c.to)}`;
+      }).join(" · ");
+    }
+    if (r.action === "restaurant_create") return `${d.slug} · ${d.status} · owner ${d.owner}`;
+    if (r.action.startsWith("plan_")) return String(d.plan ?? "");
+    return "";
+  }
+
+  return (
+    <section className="space-y-3" data-testid="audit-log">
+      <label className="flex items-center gap-2 text-sm">Restaurant
+        <select className="input !min-h-0 !w-auto !py-1" value={rid} onChange={(e) => filter(e.target.value)} aria-label="Filter by restaurant">
+          <option value="">All</option>
+          {restaurants.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+        </select>
+      </label>
+      <div className="card overflow-x-auto p-0">
+        <table className="w-full text-sm">
+          <thead className="text-left text-muted">
+            <tr className="border-b border-line">
+              <th className="p-3 font-medium">When</th>
+              <th className="p-3 font-medium">Who</th>
+              <th className="p-3 font-medium">What</th>
+              <th className="p-3 font-medium">Restaurant</th>
+              <th className="p-3 font-medium">Details</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id} className="border-b border-line last:border-0" data-testid="audit-row">
+                <td className="whitespace-nowrap p-3">{new Date(r.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</td>
+                <td className="p-3">{r.admin_email}</td>
+                <td className="p-3">{ACTION[r.action] ?? r.action}</td>
+                <td className="p-3">{name(r.restaurant_id)}</td>
+                <td className="p-3 text-xs text-muted">{detail(r)}</td>
+              </tr>
+            ))}
+            {!rows.length && <tr><td className="p-3 text-muted" colSpan={5}>Nothing yet.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      <p className="text-xs text-muted">Entries can&apos;t be changed or deleted. Shows the latest 200.</p>
+    </section>
+  );
+}

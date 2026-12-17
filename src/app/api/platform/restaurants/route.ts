@@ -1,3 +1,4 @@
+import { audit } from "@/lib/support";
 import { NextResponse } from "next/server";
 import { checkNewRestaurant, createRestaurant, currentPlatformAdmin, listRestaurants, type NewRestaurant } from "@/lib/platform";
 
@@ -11,7 +12,8 @@ export async function GET() {
 
 /** New restaurant with its main branch, settings and owner login. */
 export async function POST(req: Request) {
-  if (!(await currentPlatformAdmin())) return bad("Platform admins only", 403);
+  const admin = await currentPlatformAdmin();
+  if (!admin) return bad("Platform admins only", 403);
   const b = (await req.json().catch(() => ({}))) as Partial<NewRestaurant>;
   const input: Partial<NewRestaurant> = {
     name: String(b.name ?? "").slice(0, 80),
@@ -30,5 +32,6 @@ export async function POST(req: Request) {
   if (problem) return bad(problem);
   const r = await createRestaurant(input as NewRestaurant);
   if ("error" in r) return bad(r.error, 409);
+  await audit(admin, "restaurant_create", r.id, { name: input.name, slug: input.slug, status: input.status, plan_id: input.planId ?? null, owner: input.ownerEmail });
   return NextResponse.json({ ok: true, id: r.id });
 }

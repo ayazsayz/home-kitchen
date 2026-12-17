@@ -1,3 +1,4 @@
+import { audit } from "@/lib/support";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { currentPlatformAdmin, STATUSES, type Status } from "@/lib/platform";
@@ -6,7 +7,8 @@ const bad = (error: string, status = 400) => NextResponse.json({ error }, { stat
 
 /** Change a restaurant's status (trial / active / overdue / suspended / cancelled), name, plan, trial end or billing cycle. */
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  if (!(await currentPlatformAdmin())) return bad("Platform admins only", 403);
+  const admin = await currentPlatformAdmin();
+  if (!admin) return bad("Platform admins only", 403);
   const { id } = await params;
   const b = await req.json().catch(() => ({}));
   const patch: Record<string, unknown> = {};
@@ -34,7 +36,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     patch.billing_cycle = b.billing_cycle;
   }
   if (!Object.keys(patch).length) return bad("Nothing to change");
+  const { data: before } = await supabaseAdmin().from("restaurants").select("name, status, plan_id, trial_ends_at, billing_cycle").eq("id", id).maybeSingle();
+  if (!before) return bad("Restaurant not found", 404);
   const { data, error } = await supabaseAdmin().from("restaurants").update(patch).eq("id", id).select("id").maybeSingle();
   if (error || !data) return bad("Restaurant not found", 404);
+  const changes = Object.fromEntries(Object.keys(patch).map((k) => [k, { from: (before as Record<string, unknown>)[k] ?? null, to: patch[k] }]));
+  await audit(admin, "restaurant_update", id, changes);
   return NextResponse.json({ ok: true });
 }
