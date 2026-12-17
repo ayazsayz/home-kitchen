@@ -10,6 +10,8 @@ import CustomerShell from "@/components/CustomerShell";
 import { currentLang, offeredLangs } from "@/lib/lang-server";
 import { menuReviews } from "@/lib/reviews-server";
 import { bestSellers } from "@/lib/popular";
+import BranchPicker from "@/components/BranchPicker";
+import { branches, customerBranch } from "@/lib/branch";
 
 export const dynamic = "force-dynamic";
 
@@ -26,15 +28,18 @@ export default async function Home() {
   if (!features().customerSite) redirect("/admin"); // offline install: staff screens only
   const [settings, menu] = await Promise.all([getSettings(), getMenu()]);
   const limited = menu.items.filter((i) => i.daily_limit != null);
-  const [availability, sold, lang, rev, best] = await Promise.all([
+  const [availability, sold, lang, rev, best, branchList, here] = await Promise.all([
     getAvailability(settings),
     limited.length ? soldByDay(settings.timezone, 0, businessDayEnd(settings)) : Promise.resolve({}),
     currentLang(settings),
     menuReviews().catch(() => null),
     bestSellers().catch(() => []),
+    branches(),
+    customerBranch(),
   ]);
   return (
     <CustomerShell lang={lang} langs={offeredLangs(settings)}>
+    <BranchPicker branches={branchList.map((b) => ({ id: b.id, name: b.name, address: b.address, open: b.is_open }))} current={here?.id ?? ""} />
     <MenuClient
       settings={{ ...settings, card_enabled: cardAvailable(settings), whatsapp_templates: {}, summary_email: "" }}
       availability={availability}

@@ -67,7 +67,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     if (!it) continue;
     const avg = newAvgCost(it.qty, it.avg_cost, l.qty, l.unit_price);
     await db.from("stock_items").update({ avg_cost: roundMoney(avg, 4) }).eq("id", it.id);
-    await db.from("stock_moves").insert({ stock_item_id: it.id, change: l.qty, kind: "purchase", ref_id: id, note: `Purchase #${p.purchase_no}${p.supplier_name ? ` · ${p.supplier_name}` : ""}`, created_by_name: me.name });
+    await db.from("stock_moves").insert({ stock_item_id: it.id, change: l.qty, kind: "purchase", ref_id: id, branch_id: p.branch_id ?? null, note: `Purchase #${p.purchase_no}${p.supplier_name ? ` · ${p.supplier_name}` : ""}`, created_by_name: me.name });
     items.set(it.id, { ...it, qty: it.qty + l.qty, avg_cost: avg });
   }
 

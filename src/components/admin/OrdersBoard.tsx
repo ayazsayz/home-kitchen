@@ -15,7 +15,7 @@ import type { Role } from "@/lib/roles";
 import { LOW_RATING } from "@/lib/reviews";
 import Link from "next/link";
 import { STATUS_LABEL, type Order, type OrderStatus, type Settings } from "@/lib/types";
-import { clientRestaurantId } from "@/lib/restaurant-client";
+import { clientBranchId, clientRestaurantId } from "@/lib/restaurant-client";
 
 const PRINTER_KEY = "hk_printer_v1";
 const BOARD_KEY = "hk_board_v1"; // last loaded board, shown when offline
@@ -189,13 +189,15 @@ export default function OrdersBoard({ role = "owner" }: { role?: Role }) {
         .order("created_at", { ascending: false }).limit(5)
         .then(({ data }) => setLowReviews((data ?? []) as unknown as typeof lowReviews));
       const [{ data: rows }, { data: st }] = await Promise.all([
-        db
-          .from("orders")
-          .select("*, order_items(*)")
-          .or(`created_at.gte.${since},status.in.(new,accepted,preparing,ready,out_for_delivery)`)
-          .neq("status", "pending_payment") // unpaid card orders stay hidden until paid
-          .order("created_at", { ascending: false })
-          .limit(300),
+        (() => {
+          let q = db
+            .from("orders")
+            .select("*, order_items(*)")
+            .or(`created_at.gte.${since},status.in.(new,accepted,preparing,ready,out_for_delivery)`)
+            .neq("status", "pending_payment"); // unpaid card orders stay hidden until paid
+          if (clientBranchId()) q = q.eq("branch_id", clientBranchId()!); // the branch chosen in the menu bar
+          return q.order("created_at", { ascending: false }).limit(300);
+        })(),
         db.from("settings").select("*").eq("restaurant_id", clientRestaurantId()).single(),
       ]);
       if (!rows || !st) {

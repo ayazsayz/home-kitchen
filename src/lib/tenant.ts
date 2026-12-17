@@ -48,7 +48,7 @@ export async function restaurantId(): Promise<string> {
 const TENANT_TABLES = new Set([
   "settings", "categories", "menu_items", "delivery_zones", "staff", "orders", "promo_codes", "expenses", "reviews",
   "customer_notes", "blocked_phones", "stock_items", "stock_moves", "suppliers", "purchases", "supplier_payments",
-  "cash_handovers", "day_closings", "branches",
+  "cash_handovers", "day_closings", "branches", "branch_menu", "stock_levels",
 ]);
 
 /** Child tables and the parent that says which restaurant a row belongs to. */
