@@ -2,7 +2,7 @@ import { supabaseAdmin } from "@/lib/supabase-server";
 import { restaurantPlan } from "@/lib/plan-server";
 import { FEATURES, LIMITS, hasFeature, isFeature, type Plan } from "@/lib/plans";
 import { currentStaff } from "@/lib/require-staff";
-import { isOverdue, listInvoices, pauseDate, payInstructions } from "@/lib/billing";
+import { billingCardAvailable, isOverdue, listInvoices, pauseDate, payInstructions, syncInvoiceCheckout } from "@/lib/billing";
 import BillingPanel from "@/components/admin/BillingPanel";
 
 export const dynamic = "force-dynamic";
@@ -11,10 +11,12 @@ const money = (n: number, cur: string) => `${cur} ${n.toLocaleString("en-US")}`;
 const limitText = (n: number | null) => (n == null ? "Unlimited" : n.toLocaleString("en-US"));
 
 /** The restaurant's plan: what's included, how much is used, other plans and how to upgrade. */
-export default async function Page({ searchParams }: { searchParams: Promise<{ need?: string; paused?: string }> }) {
-  const { need, paused } = await searchParams;
+export default async function Page({ searchParams }: { searchParams: Promise<{ need?: string; paused?: string; checkout?: string; cancelled?: string }> }) {
+  const { need, paused, checkout, cancelled } = await searchParams;
   const me = await currentStaff();
-  const rp = await restaurantPlan();
+  // back from the card payment page: check with the provider straight away (the webhook may not have arrived yet)
+  const card = checkout && !cancelled && /^[0-9a-f-]{36}$/i.test(checkout) ? await syncInvoiceCheckout(checkout).catch(() => null) : null;
+  const rp = await restaurantPlan(); // after the card check, so a payment that just unpaused the restaurant shows
   const { data: all } = await supabaseAdmin().from("plans").select("*").eq("active", true).order("sort");
   const plans = (all ?? []) as Plan[];
   const invoices = me ? await listInvoices(me.restaurantId, 50) : [];
@@ -27,6 +29,14 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ n
   return (
     <div className="space-y-6" data-testid="plan-page">
       <h1 className="text-2xl font-bold">Your plan</h1>
+      {checkout && (
+        <p className={`rounded-xl px-4 py-3 ${card === "paid" ? "bg-emerald-50 text-emerald-900" : cancelled || card === "failed" ? "bg-amber-50 text-amber-900" : "bg-sky-50 text-sky-900"}`} data-testid="card-result">
+          {card === "paid" ? "✅ Thank you — your card payment went through and the invoice is paid."
+            : cancelled ? "Card payment cancelled — nothing was charged."
+            : card === "failed" ? "The card payment didn't go through. Please try again or pay another way."
+            : "We're waiting for the card payment to be confirmed. This page will show it once it's through — refresh in a minute."}
+        </p>
+      )}
       {(paused || rp.status === "suspended") && (
         <p className="rounded-xl bg-red-50 px-4 py-3 text-red-800" data-testid="paused">
           ⏸ Your account is paused because a payment is overdue — customers can&apos;t order online and the staff screens are closed. Pay the invoice below and tell us, and we&apos;ll switch it back on.
@@ -84,6 +94,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ n
         canReport={me?.role === "owner"}
         payInstructions={payInstructions()}
         tz={st?.timezone || "Asia/Karachi"}
+        canPayByCard={me?.role === "owner" && billingCardAvailable()}
       />
 
       <h2 className="text-lg font-bold">Plans</h2>

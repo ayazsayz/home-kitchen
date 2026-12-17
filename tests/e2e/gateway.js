@@ -15,6 +15,7 @@ const session = (id, email) => {
   return { access_token: jwt({ sub: id, email, role: "authenticated", aud: "authenticated", iat: now, exp: now + 3600 }), token_type: "bearer", expires_in: 3600, expires_at: now + 3600, refresh_token: `r.${id}.${email}`, user: userObj(id, email) };
 };
 const send = (res, code, body) => { res.writeHead(code, { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" }); res.end(body === undefined ? "" : JSON.stringify(body)); };
+const stripeSessions = new Map();
 const server = http.createServer((req, res) => {
   if (req.method === "OPTIONS") return send(res, 204);
   const url = new URL(req.url, "http://x");
@@ -63,6 +64,30 @@ const server = http.createServer((req, res) => {
         const b = JSON.parse(raw || "{}");
         if (b.password) sql(`update auth.users set encrypted_password = '${q(b.password)}' where id = '${q(id)}'`);
         return send(res, 200, userObj(id, sql(`select email from auth.users where id = '${q(id)}'`)));
+      }
+    }
+    // ---- a stand-in Stripe Checkout (billing tests): create / read sessions, and a payment page with Pay / Cancel
+    if (url.pathname.startsWith("/stripe/")) {
+      const parts = url.pathname.split("/"); // ["", "stripe", "v1", "checkout", "sessions", id] or ["", "stripe", "pay", id, action]
+      if (parts[2] === "v1") {
+        if (!String(req.headers.authorization || "").startsWith("Bearer sk_")) return send(res, 401, { error: { message: "bad key" } });
+        if (req.method === "POST" && parts[4] === "sessions" && !parts[5]) {
+          const f = new URLSearchParams(raw);
+          const id = `cs_test_${crypto.randomBytes(6).toString("hex")}`;
+          stripeSessions.set(id, { id, status: "open", payment_status: "unpaid", success_url: f.get("success_url"), cancel_url: f.get("cancel_url"),
+            amount_total: Number(f.get("line_items[0][price_data][unit_amount]")), currency: f.get("line_items[0][price_data][currency]"), name: f.get("line_items[0][price_data][product_data][name]") });
+          return send(res, 200, { id, url: `http://127.0.0.1:${process.env.GATEWAY_PORT || 54321}/stripe/pay/${id}` });
+        }
+        const s = stripeSessions.get(parts[5]);
+        return s ? send(res, 200, s) : send(res, 404, { error: { message: "No such checkout.session" } });
+      }
+      if (parts[2] === "pay") {
+        const s = stripeSessions.get(parts[3]);
+        if (!s) return send(res, 404, { message: "no session" });
+        if (parts[4] === "pay") { s.status = "complete"; s.payment_status = "paid"; res.writeHead(302, { location: s.success_url }); return res.end(); }
+        if (parts[4] === "cancel") { res.writeHead(302, { location: s.cancel_url }); return res.end(); }
+        res.writeHead(200, { "content-type": "text/html" });
+        return res.end(`<h1>Test card payment</h1><p id="what">${s.name}</p><p id="amount">${s.currency} ${s.amount_total}</p><a id="pay" href="/stripe/pay/${s.id}/pay">Pay</a> <a id="cancel" href="/stripe/pay/${s.id}/cancel">Cancel</a>`);
       }
     }
     send(res, 404, { message: "not here" });

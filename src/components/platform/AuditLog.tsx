@@ -20,6 +20,8 @@ const ACTION: Record<string, string> = {
   payment_report: "Restaurant reported a payment",
   payment_confirm: "Payment confirmed",
   payment_reject: "Payment rejected",
+  card_checkout: "💳 Card payment started",
+  card_paid_closed_invoice: "⚠️ Card paid for a closed invoice (refund?)",
   announcement_create: "📢 Published announcement",
   announcement_update: "Changed announcement",
   announcement_end: "Ended announcement",
@@ -54,7 +56,7 @@ export default function AuditLog({ initial, restaurants, plans }: { initial: Aud
     if (r.action === "restaurant_create") return `${d.slug} · ${d.status} · owner ${d.owner}`;
     if (r.action.startsWith("plan_")) return String(d.plan ?? "");
     if (r.action.startsWith("announcement_")) return String(d.title ?? "");
-    if (r.action.startsWith("invoice_") || r.action.startsWith("payment_")) return [d.number, d.amount != null ? `${d.currency ?? ""} ${d.amount}`.trim() : "", d.method, d.reference].filter(Boolean).join(" · ");
+    if (r.action.startsWith("invoice_") || r.action.startsWith("payment_") || r.action.startsWith("card_")) return [d.number, d.amount != null ? `${d.currency ?? ""} ${d.amount}`.trim() : "", d.method, d.reference].filter(Boolean).join(" · ");
     return "";
   }
 

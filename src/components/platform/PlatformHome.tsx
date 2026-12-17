@@ -45,8 +45,8 @@ function Use({ used, max }: { used: number; max: number | null }) {
 type Tab = "restaurants" | "usage" | "billing" | "announcements" | "plans" | "audit";
 const TABS: [Tab, string][] = [["restaurants", "Restaurants"], ["usage", "Usage"], ["billing", "Billing"], ["announcements", "Announcements"], ["plans", "Plans"], ["audit", "Audit log"]];
 type Support = { restaurantId: string; until: string } | null;
-export default function PlatformHome({ email, rows: initial, domain, countries, plans: initialPlans, audit, support, expired = false, usage, announcements, invoices }: {
-  email: string; rows: RestaurantRow[]; domain: string; countries: { code: string; label: string }[]; plans: Plan[]; audit: AuditRow[]; support: Support; expired?: boolean; usage: PlatformUsage; announcements: AnnouncementRow[]; invoices: InvoiceRow[];
+export default function PlatformHome({ email, rows: initial, domain, countries, plans: initialPlans, audit, support, expired = false, usage, announcements, invoices, billingCard = false }: {
+  email: string; rows: RestaurantRow[]; domain: string; countries: { code: string; label: string }[]; plans: Plan[]; audit: AuditRow[]; support: Support; expired?: boolean; usage: PlatformUsage; announcements: AnnouncementRow[]; invoices: InvoiceRow[]; billingCard?: boolean;
 }) {
   const [rows, setRows] = useState(initial);
   const [plans, setPlans] = useState(initialPlans);
@@ -148,7 +148,7 @@ export default function PlatformHome({ email, rows: initial, domain, countries, 
           </div>
         </form>
       )}
-      {tab === "billing" ? <BillingTab initial={invoices} restaurants={rows.map((r) => ({ id: r.id, name: r.name, currency: r.currency }))} /> : tab === "usage" ? <UsageDashboard u={usage} rows={rows} plans={plans} /> : tab === "announcements" ? <AnnouncementsEditor initial={announcements} plans={plans} restaurants={rows.map((r) => ({ id: r.id, name: r.name }))} /> : tab === "audit" ? <AuditLog initial={audit} restaurants={rows.map((r) => ({ id: r.id, name: r.name }))} plans={plans} /> : tab === "plans" ? <PlansEditor plans={plans} onChange={(p) => { setPlans(p); refresh(); }} /> : <>
+      {tab === "billing" ? <BillingTab initial={invoices} card={billingCard} restaurants={rows.map((r) => ({ id: r.id, name: r.name, currency: r.currency }))} /> : tab === "usage" ? <UsageDashboard u={usage} rows={rows} plans={plans} /> : tab === "announcements" ? <AnnouncementsEditor initial={announcements} plans={plans} restaurants={rows.map((r) => ({ id: r.id, name: r.name }))} /> : tab === "audit" ? <AuditLog initial={audit} restaurants={rows.map((r) => ({ id: r.id, name: r.name }))} plans={plans} /> : tab === "plans" ? <PlansEditor plans={plans} onChange={(p) => { setPlans(p); refresh(); }} /> : <>
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[["Restaurants", rows.length], ["Live", live.length], ["On trial", rows.filter((r) => r.status === "trial").length], ["Orders (30 days)", rows.reduce((n, r) => n + r.orders30, 0)]].map(([k, v]) => (
           <div key={k as string} className="card p-4">

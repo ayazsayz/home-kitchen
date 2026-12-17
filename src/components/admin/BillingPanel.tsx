@@ -7,13 +7,25 @@ const METHODS: [string, string][] = [["bank", "Bank transfer"], ["jazzcash", "Ja
 const money = (n: number, c: string) => `${c} ${n.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
 /** Plan page → Billing: invoices, how to pay, and "I've paid" (owner). */
-export default function BillingPanel({ invoices, paidUntil, canReport, payInstructions, tz }: { invoices: Inv[]; paidUntil: string | null; canReport: boolean; payInstructions: string; tz: string }) {
+export default function BillingPanel({ invoices, paidUntil, canReport, payInstructions, tz, canPayByCard = false }: { invoices: Inv[]; paidUntil: string | null; canReport: boolean; payInstructions: string; tz: string; canPayByCard?: boolean }) {
   // the restaurant's time zone, so the server and the browser show the same dates
   const d = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: tz });
   const [list, setList] = useState(invoices);
   const [open, setOpen] = useState<string | null>(null);
   const [f, setF] = useState({ amount: "", method: "bank", reference: "" });
   const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  const [paying, setPaying] = useState<string | null>(null);
+
+  async function payByCard(inv: Inv) {
+    setErr("");
+    setPaying(inv.id);
+    const r = await fetch("/api/admin/billing/checkout", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ invoice_id: inv.id }) });
+    const x = await r.json().catch(() => ({}));
+    if (r.ok && x.url) return void (window.location.href = x.url);
+    setPaying(null);
+    setErr(x.error || "Could not open the card payment page");
+  }
 
   async function report(inv: Inv, e: React.FormEvent) {
     e.preventDefault();
@@ -31,6 +43,7 @@ export default function BillingPanel({ invoices, paidUntil, canReport, payInstru
     <section className="space-y-3" data-testid="billing">
       <h2 className="text-lg font-bold">Billing</h2>
       {paidUntil && <p className="text-sm text-muted" data-testid="paid-until">Paid until {d(paidUntil)}</p>}
+      {err && <p className="rounded-xl bg-red-50 px-4 py-2 text-sm text-red-700" role="alert">{err}</p>}
       {msg && <p className="rounded-xl bg-emerald-50 px-4 py-2 text-sm text-emerald-900" role="status">{msg}</p>}
       {due.length > 0 && payInstructions && (
         <div className="rounded-xl bg-paper p-4 text-sm"><div className="mb-1 font-semibold">How to pay</div><div className="whitespace-pre-line">{payInstructions}</div></div>
@@ -65,7 +78,10 @@ export default function BillingPanel({ invoices, paidUntil, canReport, payInstru
                         <div className="flex gap-2"><button className="btn">Send</button><button type="button" className="btn-ghost" onClick={() => setOpen(null)}>Cancel</button></div>
                       </form>
                     ) : (
+                      <span className="flex flex-col items-end gap-1">
+                      {canPayByCard && <button className="btn whitespace-nowrap !py-1" disabled={paying === i.id} onClick={() => payByCard(i)}>{paying === i.id ? "Opening…" : "💳 Pay by card"}</button>}
                       <button className="whitespace-nowrap text-brand underline" onClick={() => { setOpen(i.id); setF({ amount: String(i.amount), method: "bank", reference: "" }); setMsg(""); }}>I&apos;ve paid</button>
+                      </span>
                     ))}
                   </td>
                 </tr>
