@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseAdmin } from "./supabase-server";
 import { audit } from "./support";
+import { getBillingProvider } from "./payments/providers";
 
 /**
  * Billing (migration 026). Each restaurant is paid up to `paid_until`. The daily job (runBilling):
@@ -102,7 +103,9 @@ export async function issueNext(rid: string, by: Who = SYSTEM, now = new Date())
 /** The daily billing job. Safe to run more than once a day. */
 export async function runBilling(now = new Date()) {
   const db = supabaseAdmin();
-  const out = { issued: [] as string[], overdue: [] as string[], suspended: [] as string[] };
+  const out = { issued: [] as string[], overdue: [] as string[], suspended: [] as string[], cardPaid: 0 };
+  // card payments whose webhook may have been missed — before deciding who is overdue
+  out.cardPaid = await syncOpenCheckouts();
   const soon = new Date(now.getTime() + LEAD_DAYS * DAY).toISOString();
 
   // 1. invoices for periods starting within LEAD_DAYS
@@ -242,3 +245,77 @@ export async function overdueFor(rid: string) {
 
 /** BILLING_PAY_INSTRUCTIONS with "\n" written as new lines (handy in one-line env settings). */
 export const payInstructions = (): string => (process.env.BILLING_PAY_INSTRUCTIONS || "").replace(/\\n/g, "\n");
+
+// ============================================================== paying invoices by card (migration 027)
+export const billingCardAvailable = () => getBillingProvider() !== null;
+
+/** Starts a hosted card checkout for the invoice's balance; returns the provider's page to send the owner to. */
+export async function startInvoiceCheckout(rid: string, invoiceId: string, origin: string, by: Who): Promise<{ url: string } | { error: string }> {
+  const provider = getBillingProvider();
+  if (!provider) return { error: "Card payments aren't set up" };
+  const inv = await getInvoice(invoiceId, rid);
+  if (!inv) return { error: "Invoice not found" };
+  if (inv.status !== "open") return { error: "This invoice isn't open" };
+  const paid = inv.payments.filter((p) => p.status === "confirmed").reduce((n, p) => n + p.amount, 0);
+  const balance = Math.round((inv.amount - paid) * 100) / 100;
+  if (balance <= 0) return { error: "Nothing left to pay" };
+  const db = supabaseAdmin();
+  const { data: co, error } = await db.from("invoice_checkouts").insert({ invoice_id: inv.id, restaurant_id: rid, provider: provider.name, amount: balance, currency: inv.currency, started_by: by.email }).select("id").single();
+  if (error || !co) return { error: "Could not start the payment" };
+  try {
+    const back = `${origin}/admin/plan`;
+    const { ref, redirectUrl } = await provider.createCheckout({
+      orderId: co.id, orderNo: 0, amount: balance, currency: inv.currency,
+      description: `${inv.number} — ${inv.description}`.slice(0, 200),
+      successUrl: `${back}?checkout=${co.id}`, cancelUrl: `${back}?checkout=${co.id}&cancelled=1`,
+    });
+    await db.from("invoice_checkouts").update({ ref }).eq("id", co.id);
+    await audit(by, "card_checkout", rid, { number: inv.number, amount: balance, currency: inv.currency });
+    return { url: redirectUrl };
+  } catch (e) {
+    console.error("billing checkout", e);
+    await db.from("invoice_checkouts").update({ status: "failed" }).eq("id", co.id);
+    return { error: "The card payment page couldn't be opened. Please try again or pay another way." };
+  }
+}
+
+/** Asks the provider about a checkout; once paid, adds the card payment to the invoice (only once). */
+export async function syncInvoiceCheckout(id: string): Promise<"paid" | "pending" | "failed" | null> {
+  const provider = getBillingProvider();
+  const db = supabaseAdmin();
+  const { data: co } = await db.from("invoice_checkouts").select("*").eq("id", id).maybeSingle();
+  if (!co) return null;
+  if (co.status !== "started") return co.status;
+  if (!provider || !co.ref) return "pending";
+  const result = await provider.check(co.ref);
+  if (result === "failed") await db.from("invoice_checkouts").update({ status: "failed" }).eq("id", id).eq("status", "started");
+  if (result !== "paid") return result;
+  // claim it first, so two calls at once add only one payment
+  const { data: claimed } = await db.from("invoice_checkouts").update({ status: "paid", paid_at: new Date().toISOString() }).eq("id", id).eq("status", "started").select("id").maybeSingle();
+  if (!claimed) return "paid";
+  const card = { userId: null, email: "card" };
+  const { data: inv } = await db.from("invoices").select("status, number").eq("id", co.invoice_id).single();
+  if (inv?.status === "open") {
+    await db.from("payments").insert({ invoice_id: co.invoice_id, restaurant_id: co.restaurant_id, amount: co.amount, method: "card", reference: co.ref, status: "confirmed", reported_by: co.started_by, confirmed_by: "card" });
+    await audit(card, "payment_record", co.restaurant_id, { number: inv.number, amount: Number(co.amount), method: "card", reference: co.ref });
+    await settle(co.invoice_id, card);
+  } else {
+    // paid twice or paid after being voided: keep a record so it can be refunded
+    await audit(card, "card_paid_closed_invoice", co.restaurant_id, { number: inv?.number, amount: Number(co.amount), reference: co.ref });
+  }
+  return "paid";
+}
+
+export async function syncInvoiceCheckoutByRef(ref: string) {
+  const { data } = await supabaseAdmin().from("invoice_checkouts").select("id").eq("ref", ref).maybeSingle();
+  return data ? syncInvoiceCheckout(data.id) : null;
+}
+
+/** Card checkouts still open from the last two days (for the daily job, in case a webhook was missed). */
+export async function syncOpenCheckouts() {
+  const since = new Date(Date.now() - 2 * DAY).toISOString();
+  const { data } = await supabaseAdmin().from("invoice_checkouts").select("id").eq("status", "started").not("ref", "is", null).gte("created_at", since);
+  let paid = 0;
+  for (const c of data ?? []) if ((await syncInvoiceCheckout(c.id)) === "paid") paid++;
+  return paid;
+}

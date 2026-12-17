@@ -260,6 +260,22 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
 - Each step is in the audit log, and owners get an email when Resend is set up (`RESEND_API_KEY`, `BILLING_FROM`).
 - Plan changes apply from the next invoice; there's no proration.
 
+### Paying invoices by card (Phase 4 step 2, migration 027)
+- The owner clicks **💳 Pay by card** on the Plan page. This opens the platform's Stripe Checkout or Ziina page for the invoice's **balance**.
+- Coming back to `/admin/plan?checkout=<id>`:
+  - asks the provider straight away, and on "paid" adds a confirmed `card` payment;
+  - the invoice is then settled: paid, paid-until moved on, and the restaurant unpaused.
+- `invoice_checkouts` has one row per checkout. A checkout is claimed (started → paid) before the payment is added, so returning twice, the webhook and the daily job never add it twice.
+- **Webhook:** `/api/billing/webhook`. Only the payment id is read from it; the provider is always asked for the real status.
+- The daily job also checks open checkouts from the last 2 days, in case a webhook was missed.
+- A card payment for an invoice that was already paid or voided is logged as "Card paid for a closed invoice", so it can be refunded.
+- **Env (the platform's own account, separate from restaurants' customer card payments):**
+  - `BILLING_PAYMENT_PROVIDER` = `stripe` or `ziina`;
+  - with `BILLING_STRIPE_SECRET_KEY`, or `BILLING_ZIINA_API_KEY` (+ `BILLING_ZIINA_TEST_MODE`).
+  - Stripe can charge PKR from a UAE account; Ziina is for AED.
+  - When none is set, the button is hidden and the portal's Billing tab shows "Card payments off".
+- **Tests:** `gateway.js` has a stand-in Stripe Checkout (`/stripe/v1/checkout/sessions` and a Pay / Cancel page), used through `BILLING_STRIPE_API_BASE`.
+
 ### Screens
 - **Restaurant — Plan page → Billing:**
   - paid until, invoices, and how to pay (`BILLING_PAY_INSTRUCTIONS`);
@@ -276,7 +292,6 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
 - **APIs:**
   - `/api/platform/invoices`, `/api/platform/invoices/[id]`, `/api/platform/invoices/[id]/payments`, `/api/platform/payments/[id]`, `/api/platform/billing/run` (portal);
   - `POST /api/admin/billing` (owner reports a payment).
-- **Not yet:** online card payment of invoices. The card provider code in `src/lib/payments` can be reused for this later.
 
 ## Tests
 
@@ -320,6 +335,10 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
   - one-off invoice → paused → Plan page only (a support login still works) → recorded payment unpauses it;
   - voided invoices;
   - access rules and the cron secret.
+- `tests/e2e/140-billing-card.test.js`:
+  - pay by card: cancel, then pay and return;
+  - a webhook that only claims "paid" isn't trusted; a real webhook → paid; a missed webhook is caught by the daily job;
+  - checkout for the balance only, no double payments, and no paying another restaurant's invoice.
 - `tests/e2e/60-platform-onboarding.test.js`:
   - who can open the portal;
   - creating a restaurant (and the failure cases);
@@ -350,6 +369,6 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
 
 **Phase 4 — billing:**
 1. Invoices, manual and reported payments, overdue and pause, and a daily billing job (migration 026). ✅
-2. Pay invoices online by card (optional).
+2. Pay invoices online by card (migration 027). ✅ — Phase 4 complete.
 
 **Later phases:**

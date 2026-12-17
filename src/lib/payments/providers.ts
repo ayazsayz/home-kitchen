@@ -70,8 +70,7 @@ function ziina(apiKey: string, test: boolean): PaymentProvider {
 }
 
 // ---------- Stripe Checkout — https://docs.stripe.com/api/checkout/sessions ----------
-function stripe(secretKey: string): PaymentProvider {
-  const base = "https://api.stripe.com/v1";
+function stripe(secretKey: string, base = "https://api.stripe.com/v1"): PaymentProvider {
   const headers = { Authorization: `Bearer ${secretKey}`, "Content-Type": "application/x-www-form-urlencoded" };
   return {
     name: "stripe",
@@ -110,5 +109,17 @@ export function getProvider(): PaymentProvider | null {
     return ziina(process.env.ZIINA_API_KEY, process.env.ZIINA_TEST_MODE === "true");
   }
   if (p === "stripe" && process.env.STRIPE_SECRET_KEY) return stripe(process.env.STRIPE_SECRET_KEY);
+  return null;
+}
+
+/**
+ * The platform's own provider for restaurants paying their invoices (money goes to the platform, not a restaurant).
+ * BILLING_PAYMENT_PROVIDER = stripe | ziina, with BILLING_STRIPE_SECRET_KEY or BILLING_ZIINA_API_KEY (+ BILLING_ZIINA_TEST_MODE).
+ * BILLING_STRIPE_API_BASE is only for tests (a stand-in Stripe).
+ */
+export function getBillingProvider(): PaymentProvider | null {
+  const p = (process.env.BILLING_PAYMENT_PROVIDER || "").toLowerCase();
+  if (p === "stripe" && process.env.BILLING_STRIPE_SECRET_KEY) return stripe(process.env.BILLING_STRIPE_SECRET_KEY, process.env.BILLING_STRIPE_API_BASE || undefined);
+  if (p === "ziina" && process.env.BILLING_ZIINA_API_KEY) return ziina(process.env.BILLING_ZIINA_API_KEY, process.env.BILLING_ZIINA_TEST_MODE === "true");
   return null;
 }

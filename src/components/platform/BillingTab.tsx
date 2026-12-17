@@ -11,7 +11,7 @@ type Filter = "open" | "overdue" | "paid" | "void" | "all";
 const json = { "content-type": "application/json" };
 
 /** Portal → Billing: invoices, payments to check, record payments, one-off invoices, run the billing job. */
-export default function BillingTab({ initial, restaurants }: { initial: InvoiceRow[]; restaurants: { id: string; name: string; currency: string }[] }) {
+export default function BillingTab({ initial, restaurants, card = false }: { initial: InvoiceRow[]; restaurants: { id: string; name: string; currency: string }[]; card?: boolean }) {
   const [list, setList] = useState(initial);
   const [filter, setFilter] = useState<Filter>("open");
   const [pay, setPay] = useState<{ id: string; amount: string; method: string; reference: string } | null>(null);
@@ -46,6 +46,7 @@ export default function BillingTab({ initial, restaurants }: { initial: InvoiceR
           if (x) setMsg(`Billing run: ${x.issued.length} invoice(s) issued, ${x.overdue.length} marked overdue, ${x.suspended.length} paused.`);
         }}>Run billing now</button>
         <button className="btn-ghost" onClick={() => setNw({ restaurant_id: restaurants[0]?.id ?? "", description: "", amount: "", currency: restaurants[0]?.currency || "PKR", due_at: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10) })}>+ One-off invoice</button>
+        <span className="text-xs text-muted" data-testid="card-status" title="BILLING_PAYMENT_PROVIDER">{card ? "💳 Card payments on" : "Card payments off"}</span>
         <span className="ms-auto text-sm text-muted">Unpaid: <b>{Object.entries(owed).map(([c, n]) => money(n, c)).join(" · ") || "nothing"}</b></span>
       </div>
       {msg && <p className="rounded-lg bg-paper px-3 py-2 text-sm" role="status" data-testid="billing-msg">{msg}</p>}
