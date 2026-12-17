@@ -5,6 +5,10 @@ import type { RestaurantRow } from "@/lib/platform";
 import type { Plan } from "@/lib/plans";
 import PlansEditor from "./PlansEditor";
 import AuditLog from "./AuditLog";
+import UsageDashboard from "./UsageDashboard";
+import AnnouncementsEditor from "./AnnouncementsEditor";
+import type { PlatformUsage } from "@/lib/platform";
+import type { AnnouncementRow } from "@/lib/announcements";
 import type { AuditRow } from "@/lib/support";
 
 const STATUSES = ["trial", "active", "overdue", "suspended", "cancelled"] as const;
@@ -36,13 +40,15 @@ function Use({ used, max }: { used: number; max: number | null }) {
   return <span className={pct >= 1 ? "font-semibold text-red-700" : pct >= 0.8 ? "text-amber-700" : ""}>{used}{max != null && <span className="text-muted"> / {max}</span>}</span>;
 }
 
+type Tab = "restaurants" | "usage" | "announcements" | "plans" | "audit";
+const TABS: [Tab, string][] = [["restaurants", "Restaurants"], ["usage", "Usage"], ["announcements", "Announcements"], ["plans", "Plans"], ["audit", "Audit log"]];
 type Support = { restaurantId: string; until: string } | null;
-export default function PlatformHome({ email, rows: initial, domain, countries, plans: initialPlans, audit, support, expired = false }: {
-  email: string; rows: RestaurantRow[]; domain: string; countries: { code: string; label: string }[]; plans: Plan[]; audit: AuditRow[]; support: Support; expired?: boolean;
+export default function PlatformHome({ email, rows: initial, domain, countries, plans: initialPlans, audit, support, expired = false, usage, announcements }: {
+  email: string; rows: RestaurantRow[]; domain: string; countries: { code: string; label: string }[]; plans: Plan[]; audit: AuditRow[]; support: Support; expired?: boolean; usage: PlatformUsage; announcements: AnnouncementRow[];
 }) {
   const [rows, setRows] = useState(initial);
   const [plans, setPlans] = useState(initialPlans);
-  const [tab, setTab] = useState<"restaurants" | "plans" | "audit">("restaurants");
+  const [tab, setTab] = useState<Tab>("restaurants");
   const [helpFor, setHelpFor] = useState<RestaurantRow | null>(null);
   const [reason, setReason] = useState("");
   const [helpErr, setHelpErr] = useState("");
@@ -112,9 +118,9 @@ export default function PlatformHome({ email, rows: initial, domain, countries, 
       </header>
 
       <nav className="flex gap-2" aria-label="Portal sections">
-        {(["restaurants", "plans", "audit"] as const).map((t) => (
+        {TABS.map(([t, label]) => (
           <button key={t} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tab === t ? "bg-brand/10 text-brand-dark" : "text-muted"}`} onClick={() => setTab(t)} data-testid={`tab-${t}`}>
-            {t === "restaurants" ? "Restaurants" : t === "plans" ? "Plans" : "Audit log"}
+            {label}
           </button>
         ))}
       </nav>
@@ -140,7 +146,7 @@ export default function PlatformHome({ email, rows: initial, domain, countries, 
           </div>
         </form>
       )}
-      {tab === "audit" ? <AuditLog initial={audit} restaurants={rows.map((r) => ({ id: r.id, name: r.name }))} plans={plans} /> : tab === "plans" ? <PlansEditor plans={plans} onChange={(p) => { setPlans(p); refresh(); }} /> : <>
+      {tab === "usage" ? <UsageDashboard u={usage} rows={rows} plans={plans} /> : tab === "announcements" ? <AnnouncementsEditor initial={announcements} plans={plans} restaurants={rows.map((r) => ({ id: r.id, name: r.name }))} /> : tab === "audit" ? <AuditLog initial={audit} restaurants={rows.map((r) => ({ id: r.id, name: r.name }))} plans={plans} /> : tab === "plans" ? <PlansEditor plans={plans} onChange={(p) => { setPlans(p); refresh(); }} /> : <>
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[["Restaurants", rows.length], ["Live", live.length], ["On trial", rows.filter((r) => r.status === "trial").length], ["Orders (30 days)", rows.reduce((n, r) => n + r.orders30, 0)]].map(([k, v]) => (
           <div key={k as string} className="card p-4">

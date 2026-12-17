@@ -9,6 +9,8 @@ import { planFeatures, restaurantPlan } from "@/lib/plan-server";
 import { LIMITS } from "@/lib/plans";
 import Link from "next/link";
 import SupportBar from "@/components/admin/SupportBar";
+import AnnouncementBar from "@/components/admin/AnnouncementBar";
+import { announcementsFor } from "@/lib/announcements";
 
 export const metadata: Metadata = {
   title: "Kitchen",
@@ -45,6 +47,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <Link href="/admin/plan" className="underline">See your plan</Link>
         </div>
       )}
+      {me && <AnnouncementBar items={await announcementsFor(me).catch((e) => { console.error("announcements", e); return []; })} />}
       <div className="mx-auto max-w-6xl px-4 py-6">{children}</div>
     </div>
   );

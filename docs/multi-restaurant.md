@@ -207,6 +207,32 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
   - plans created, changed or deleted.
 - Portal → **Audit log** tab: the latest 200 entries, which can be filtered by restaurant. API: `/api/platform/audit?restaurant=<id>`.
 
+## Usage dashboard and announcements (Phase 3, migration 025)
+
+### Portal → Usage
+- **Tiles:**
+  - restaurants with an order in the last 7 days;
+  - orders today;
+  - orders in the last 30 days, with the change against the 30 days before;
+  - sales in the last 30 days, by currency;
+  - monthly plan income: the plan prices of active and overdue restaurants, with yearly prices divided by 12.
+- **Chart:** orders per day for the last 30 days.
+- **Needs a look:** payment overdue, trial ending within 7 days or already ended, a limit at 80% or more, and active or trial restaurants with no orders in 7 days.
+- **Table:** each restaurant's orders for 7 and 30 days, and the change against the 30 days before.
+- Data comes from `platform_daily(days)`: orders and sales per restaurant per day, in each restaurant's time zone. Only the server can call it. The numbers are built in `platformUsage()` (`src/lib/platform.ts`).
+
+### Portal → Announcements
+- Messages shown at the top of restaurants' staff screens.
+- Each one has a title, a message and a style (news, important or good news). It can be targeted by:
+  - role (default: owners and managers);
+  - plan and/or restaurant (none ticked = all);
+  - start and end time, so it can be scheduled.
+- Optionally, staff can dismiss it. Dismissals are saved in `announcement_reads`, and the portal shows how many staff have seen it.
+- Edit, "End now", or delete. Publishing, changing, ending and deleting are all in the audit log.
+- Only the server reads or writes the tables. Code: `src/lib/announcements.ts`, `AnnouncementBar` (staff screens), `AnnouncementsEditor` (portal). APIs:
+  - `/api/platform/announcements` and `/api/platform/announcements/[id]` (portal);
+  - `POST /api/admin/announcements` (staff dismiss).
+
 ## Tests
 
 - `tests/e2e/40-tenant-isolation.test.js`: database security between two restaurants.
@@ -238,6 +264,10 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
   - support login ended from the bar, ran out, or removed by the owner, each logged;
   - portal changes are logged with before and after values;
   - owners can't read the log; an admin who is also staff can't start a support login.
+- `tests/e2e/120-usage-announcements.test.js`:
+  - Usage tab: numbers match the database, a trial ending soon is flagged, 30-day chart;
+  - announcements targeted by role and plan, scheduled, dismissed (counted in the portal), not dismissible, and ended;
+  - staff can't publish announcements or read the table.
 - `tests/e2e/60-platform-onboarding.test.js`:
   - who can open the portal;
   - creating a restaurant (and the failure cases);
@@ -264,7 +294,7 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
 **Phase 3 — rest of the portal:**
 1. Plans and limits, page access per plan, a Plan page for restaurants, and plan management in the portal (migration 023). ✅
 2. Log in as a restaurant (support login) and an audit log of portal actions (migration 024). ✅
-3. Usage dashboard and announcements.
+3. Usage dashboard and announcements (migration 025). ✅ — Phase 3 complete.
 
 **Later phases:**
 - **Phase 4 — billing:** subscriptions, invoices, payments, overdue handling.
