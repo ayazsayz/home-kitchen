@@ -7,7 +7,7 @@ import type { Purchase, Settings, StockItem, StockMove, Supplier, SupplierPaymen
 import StockTab from "./StockTab";
 import PurchasesTab from "./PurchasesTab";
 import SuppliersTab from "./SuppliersTab";
-import { clientRestaurantId } from "@/lib/restaurant-client";
+import { clientBranchId, clientRestaurantId } from "@/lib/restaurant-client";
 
 export type InvData = {
   items: StockItem[];
@@ -18,6 +18,10 @@ export type InvData = {
   settings: Settings;
   cur: Currency;
   me: string;
+  /** branch whose stock is shown (null = one branch only, or "All branches" = totals) */
+  branch: { id: string; name: string } | null;
+  /** more than one branch and "All branches" chosen: show totals, counting/adjusting needs a branch */
+  allBranches: boolean;
 };
 export type InvProps = { data: InvData; reload: () => Promise<void>; go: (tab: Tab, opts?: { newPurchase?: { supplierId?: string; itemIds?: string[] } }) => void };
 
@@ -43,16 +47,27 @@ export default function StockPage() {
       db.auth.getUser(),
     ]);
     const { data: me } = await db.from("staff").select("name").eq("user_id", u.data.user?.id ?? "").maybeSingle();
+    // branches: with more than one, quantities are per branch (the one chosen at the top), totals for "All branches"
+    const { data: bl } = await db.from("branches").select("id, name").eq("restaurant_id", clientRestaurantId()).eq("active", true);
+    const multi = (bl ?? []).length > 1;
+    const branch = multi ? (bl ?? []).find((b) => b.id === clientBranchId()) ?? null : null;
+    let levels: Map<string, number> | null = null;
+    if (branch) {
+      const { data: lv } = await db.from("stock_levels").select("stock_item_id, qty").eq("branch_id", branch.id);
+      levels = new Map((lv ?? []).map((l) => [l.stock_item_id, Number(l.qty)]));
+    }
     const settings = withSettingDefaults(normalise(st.data ?? {}));
     setData({
-      items: (it.data ?? []).map((x) => normalise(x) as StockItem),
-      moves: (mv.data ?? []).map((x) => normalise(x) as StockMove),
+      items: (it.data ?? []).map((x) => ({ ...(normalise(x) as StockItem), ...(levels ? { qty: levels.get(x.id) ?? 0 } : {}) })),
+      moves: (mv.data ?? []).map((x) => normalise(x) as StockMove).filter((m) => !branch || (m as StockMove & { branch_id?: string }).branch_id === branch.id),
       suppliers: (su.data ?? []) as Supplier[],
       purchases: (pu.data ?? []).map((p) => ({ ...normalise(p), purchase_lines: (p.purchase_lines ?? []).map((l: object) => normalise(l)) }) as Purchase),
       payments: (pa.data ?? []).map((x) => normalise(x) as SupplierPayment),
       settings,
       cur: currencyOf(settings),
       me: me?.name ?? "",
+      branch,
+      allBranches: multi && !branch,
     });
   }, [db]);
   useEffect(() => {

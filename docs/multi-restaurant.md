@@ -113,6 +113,19 @@ The login page accepts `?next=/platform` (only `/admin…` or `/platform…` pat
   - Staff with only one branch don't see a switcher.
 - **What it affects:** `getSettings()`, `getMenu()`, `getZones()` and `getAvailability()` apply the request's branch (its opening, hours, prices, sold-out marks, delivery areas and slot counts). The order API and order edits use the order's branch prices.
 
+### Managing branches (staff screens)
+
+| Screen | What you can do |
+| --- | --- |
+| Settings → 🏬 Branches (owner) | Add a branch, rename it, set address and phone, "Taking orders now", "Shown to customers and staff", and its own opening hours (one opening per day; otherwise the restaurant's hours). A branch with orders can't be deleted, only hidden |
+| Menu → edit dish → 🏬 Branches | Per-branch price, foodpanda price and "Sold out". Blank means the menu's. Only differences are saved (`branch_menu`) |
+| Menu list | With a branch chosen in the menu bar, the Available / Sold out switch is for that branch only. With "All branches" it's for the whole menu |
+| Staff (owner) | "Branches" column: tick the branches someone works at. None ticked means all branches. The API refuses branches from other restaurants |
+| Settings → Delivery → areas | "Branch" per area: "Every branch" or one branch |
+| Stock | With a branch chosen: that branch's quantities, history, counting, adjusting and new items' opening stock. New purchases belong to the chosen branch. "All branches" shows totals; counting and adjusting need a branch |
+
+`branches.restaurant_id` defaults to the signed-in owner's restaurant (added in 022), so owners can add branches from Settings.
+
 ## Tests
 
 - `tests/e2e/40-tenant-isolation.test.js`: database security between two restaurants.
@@ -121,6 +134,12 @@ The login page accepts `?next=/platform` (only `/admin…` or `/platform…` pat
   - customer branch choice, branch prices and sold-out dishes, branch-only delivery areas;
   - stock taken from the order's branch, a switched-off branch;
   - staff switcher and board filter, POS in a branch, a cook limited to one branch.
+- `tests/e2e/80-branch-screens.test.js`:
+  - adding a branch with its own hours;
+  - per-branch price, foodpanda price and sold-out in Menu, and the list switch per branch;
+  - stock and purchases per branch, "All branches" totals;
+  - delivery area per branch, staff branches;
+  - customers seeing the branch price.
 - `tests/e2e/60-platform-onboarding.test.js`:
   - who can open the portal;
   - creating a restaurant (and the failure cases);
@@ -139,12 +158,7 @@ The login page accepts `?next=/platform` (only `/admin…` or `/platform…` pat
 
 **Phase 2 — branches:**
 1. Branch data, the customer branch picker, the staff branch switcher, boards and POS per branch, prices / availability / areas / stock per branch, and staff limited to branches (migration 022). ✅
-2. Managing branches in the screens:
-   - Settings → Branches (add, rename, open / close, hours, phone, address);
-   - Menu → per-branch price and sold-out;
-   - Staff → which branches;
-   - Delivery areas → branch;
-   - Stock → per-branch quantities.
+2. Managing branches in the screens: Settings → Branches, per-branch price and sold-out in Menu, staff branches, delivery areas per branch, stock and purchases per branch. ✅
 3. Reports per branch or combined: Sales 360, day closing per branch, rider cash.
 
 **Later phases:**

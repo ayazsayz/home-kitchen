@@ -13,7 +13,7 @@ import type { StockItem } from "@/lib/types";
 import OptionGroupsEditor from "./OptionGroupsEditor";
 import DealEditor, { dealProblem } from "./DealEditor";
 import { dealSummary, isDeal, menuLite } from "@/lib/options";
-import { clientRestaurantId } from "@/lib/restaurant-client";
+import { clientBranchId, clientRestaurantId } from "@/lib/restaurant-client";
 
 const TAGS: { key: DishTag; label: string }[] = [
   { key: "spicy", label: "🌶️ Spicy" },
@@ -23,6 +23,7 @@ const TAGS: { key: DishTag; label: string }[] = [
 ];
 
 type Draft = Omit<MenuItem, "id"> & { id?: string };
+type BranchRow = { branch_id: string; menu_item_id: string; price: number | null; price_foodpanda: number | null; available: boolean | null };
 const EMPTY: Draft = {
   category_id: null, name: "", description: "", price: 0, image_url: "", available: true, sort: 0, option_groups: [], daily_limit: null,
   cost: null, name_i18n: {}, description_i18n: {}, tags: [],
@@ -42,6 +43,12 @@ export default function MenuAdmin() {
   const [stock, setStock] = useState<StockItem[]>([]);
   const [recipes, setRecipes] = useState<{ menu_item_id: string; stock_item_id: string; qty: number }[]>([]);
   const [recipe, setRecipe] = useState<{ key: string; stock_item_id: string; qty: string }[]>([]); // recipe of the dish being edited
+  // branches: each can have its own price / foodpanda price / sold-out for a dish
+  const [branchList, setBranchList] = useState<{ id: string; name: string }[]>([]);
+  const [overrides, setOverrides] = useState<BranchRow[]>([]);
+  const [bEdit, setBEdit] = useState<Record<string, { price: string; fp: string; soldOut: boolean }>>({}); // for the dish being edited
+  const here = branchList.length > 1 ? branchList.find((b) => b.id === clientBranchId()) ?? null : null; // branch chosen in the menu bar
+  const ovOf = (branchId: string, itemId: string) => overrides.find((o) => o.branch_id === branchId && o.menu_item_id === itemId);
 
   const load = useCallback(async () => {
     const [c, i, st] = await Promise.all([
@@ -52,6 +59,12 @@ export default function MenuAdmin() {
     setLangs(((st.data?.languages ?? []) as Lang[]).filter((l) => l === "ar" || l === "ur"));
     const [si, rl] = await Promise.all([db.from("stock_items").select("*").eq("active", true).order("name"), db.from("recipe_lines").select("*")]);
     setStock((si.data ?? []).map((x) => normalise(x) as StockItem));
+    const [bl, bo] = await Promise.all([
+      db.from("branches").select("id, name, is_main").eq("restaurant_id", clientRestaurantId()).eq("active", true).order("is_main", { ascending: false }).order("sort"),
+      db.from("branch_menu").select("*").eq("restaurant_id", clientRestaurantId()),
+    ]);
+    setBranchList(bl.data ?? []);
+    setOverrides((bo.data ?? []) as BranchRow[]);
     setRecipes((rl.data ?? []).map((x) => ({ ...x, qty: Number(x.qty) })));
     setCats(c.data ?? []);
     setItems((i.data ?? []).map((x) => ({ ...normalise(x), option_groups: x.option_groups ?? [], tags: x.tags ?? [] }) as MenuItem));
@@ -110,7 +123,17 @@ export default function MenuAdmin() {
     load();
   }
 
+  /** Sold-out switch: for the branch chosen in the menu bar, or the whole menu when "All branches". */
   async function toggle(i: MenuItem) {
+    if (here) {
+      const o = ovOf(here.id, i.id);
+      const soldOut = !(o?.available === false);
+      const row = { branch_id: here.id, menu_item_id: i.id, price: o?.price ?? null, price_foodpanda: o?.price_foodpanda ?? null, available: soldOut ? false : null };
+      setOverrides((cur) => [...cur.filter((x) => !(x.branch_id === here.id && x.menu_item_id === i.id)), row]);
+      if (row.price == null && row.price_foodpanda == null && row.available == null) await db.from("branch_menu").delete().eq("branch_id", here.id).eq("menu_item_id", i.id);
+      else await db.from("branch_menu").upsert(row);
+      return;
+    }
     setItems((cur) => cur.map((x) => (x.id === i.id ? { ...x, available: !x.available } : x)));
     await db.from("menu_items").update({ available: !i.available }).eq("id", i.id);
   }
@@ -178,6 +201,20 @@ export default function MenuAdmin() {
       return setErr(res.error.message);
     }
     const dishId = res.data.id as string;
+    // branch prices / sold-out: save only what differs from the menu
+    for (const b of branchList.length > 1 ? branchList : []) {
+      const e = bEdit[b.id];
+      const price = e?.price === "" || e?.price == null ? null : Number(e.price);
+      const fpp = e?.fp === "" || e?.fp == null ? null : Number(e.fp);
+      const available = e?.soldOut ? false : null;
+      const { error: berr } = price == null && fpp == null && available == null
+        ? await db.from("branch_menu").delete().eq("branch_id", b.id).eq("menu_item_id", dishId)
+        : await db.from("branch_menu").upsert({ branch_id: b.id, menu_item_id: dishId, price, price_foodpanda: fpp, available });
+      if (berr) {
+        setBusy(false);
+        return setErr(berr.message);
+      }
+    }
     const had = recipes.some((r) => r.menu_item_id === dishId);
     if (had || lines.length) {
       await db.from("recipe_lines").delete().eq("menu_item_id", dishId);
@@ -238,8 +275,9 @@ export default function MenuAdmin() {
               const dealCat = cats.find((c) => /deal|combo/i.test(c.name));
               setDraft({ ...EMPTY, category_id: dealCat?.id ?? cats[0]?.id ?? null, deal: { slots: [] } });
               setRecipe([]);
+              setBEdit({});
             }}>+ Add deal</button>
-            <button className="btn" onClick={() => { setDraft({ ...EMPTY, category_id: cats[0]?.id ?? null }); setRecipe([]); }}>+ Add dish</button>
+            <button className="btn" onClick={() => { setDraft({ ...EMPTY, category_id: cats[0]?.id ?? null }); setRecipe([]); setBEdit({}); }}>+ Add dish</button>
           </div>
         </div>
 
@@ -256,7 +294,7 @@ export default function MenuAdmin() {
                   ) : (
                     <div className="h-10 w-10 rounded-lg bg-cream" />
                   )}
-                  <button className="min-w-0 flex-1 text-left" onClick={() => { setDraft(i); setRecipe(recipes.filter((r) => r.menu_item_id === i.id).map((r) => ({ key: uid(), stock_item_id: r.stock_item_id, qty: String(r.qty) }))); }}>
+                  <button className="min-w-0 flex-1 text-left" onClick={() => { setDraft(i); setBEdit(Object.fromEntries(overrides.filter((o) => o.menu_item_id === i.id).map((o) => [o.branch_id, { price: o.price == null ? "" : String(o.price), fp: o.price_foodpanda == null ? "" : String(o.price_foodpanda), soldOut: o.available === false }]))); setRecipe(recipes.filter((r) => r.menu_item_id === i.id).map((r) => ({ key: uid(), stock_item_id: r.stock_item_id, qty: String(r.qty) }))); }}>
                     <div className="font-medium">{i.name}</div>
                     <div className="truncate text-sm text-muted">
                       {isDeal(i) && <span className="mr-1 rounded bg-amber-100 px-1.5 text-xs font-semibold text-amber-900">Deal · {dealSummary(i, menuLite(items))}</span>}
@@ -277,7 +315,7 @@ export default function MenuAdmin() {
                     </span>
                   )}
                   <span className="w-24 text-right">
-                    {money(i.price, cur)}
+                    {money(here ? ovOf(here.id, i.id)?.price ?? i.price : i.price, cur)}
                     {i.cost != null && i.price > 0 && (
                       <span className={`block text-xs ${margin(i.price, i.cost) < 30 ? "text-red-700" : "text-muted"}`} title="Profit margin">
                         {margin(i.price, i.cost)}% margin
@@ -285,8 +323,15 @@ export default function MenuAdmin() {
                     )}
                   </span>
                   <label className="flex items-center gap-1.5 text-sm">
-                    <input type="checkbox" className="h-4 w-4 accent-ok" checked={i.available} onChange={() => toggle(i)} />
-                    {i.available ? "Available" : "Sold out"}
+                    {(() => {
+                      const on = here ? i.available && ovOf(here.id, i.id)?.available !== false : i.available;
+                      return (
+                        <>
+                          <input type="checkbox" className="h-4 w-4 accent-ok" checked={on} onChange={() => toggle(i)} aria-label={`${i.name} available${here ? ` at ${here.name}` : ""}`} disabled={!!here && !i.available} />
+                          {on ? "Available" : "Sold out"}{here && <span className="text-xs text-muted">· {here.name}</span>}
+                        </>
+                      );
+                    })()}
                   </label>
                 </li>
               ))}
@@ -444,6 +489,29 @@ export default function MenuAdmin() {
               </div>
               <p className="mt-1 text-xs text-muted">🔥 Bestseller is added automatically to your top sellers. &quot;Suggest at checkout&quot; offers this dish as a one-tap extra (works for dishes without options).</p>
             </fieldset>
+            {branchList.length > 1 && (
+              <fieldset className="space-y-2 rounded-xl border border-line p-3" data-testid="branch-prices">
+                <legend className="px-1 text-sm font-semibold">🏬 Branches</legend>
+                <p className="text-xs text-muted">Leave blank to use the prices above. Sold out here only affects that branch.</p>
+                {branchList.map((b) => {
+                  const e = bEdit[b.id] ?? { price: "", fp: "", soldOut: false };
+                  const setE = (patch: Partial<typeof e>) => setBEdit((cur) => ({ ...cur, [b.id]: { ...e, ...patch } }));
+                  return (
+                    <div key={b.id} className="grid grid-cols-[1fr_5.5rem_5.5rem_auto] items-center gap-2 text-sm">
+                      <span className="truncate font-medium">{b.name}</span>
+                      <input className="input py-1.5" type="number" min={0} step="any" placeholder={String(draft.price || "Price")} value={e.price}
+                        aria-label={`Price at ${b.name}`} onChange={(ev) => setE({ price: ev.target.value })} />
+                      <input className="input py-1.5" type="number" min={0} step="any" placeholder="foodpanda" value={e.fp}
+                        aria-label={`foodpanda price at ${b.name}`} onChange={(ev) => setE({ fp: ev.target.value })} />
+                      <label className="flex items-center gap-1.5 whitespace-nowrap">
+                        <input type="checkbox" className="h-4 w-4 accent-brand" checked={e.soldOut} aria-label={`Sold out at ${b.name}`} onChange={(ev) => setE({ soldOut: ev.target.checked })} />
+                        Sold out
+                      </label>
+                    </div>
+                  );
+                })}
+              </fieldset>
+            )}
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" className="h-4 w-4 accent-ok" checked={draft.available}
                 onChange={(e) => setDraft({ ...draft, available: e.target.checked })} />
