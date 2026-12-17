@@ -7,7 +7,7 @@ import { currencyOf, money, normalise, roundMoney, type Currency } from "@/lib/f
 import { DEFAULT_EXPENSE_CATEGORIES } from "@/lib/settings";
 import { DEFAULT_TZ, addDays, dayEndIso, dayStartIso, todayIn, validTz } from "@/lib/tz";
 import type { Expense, ExpensePaidWith, Order } from "@/lib/types";
-import { clientRestaurantId } from "@/lib/restaurant-client";
+import { clientBranchId, clientRestaurantId } from "@/lib/restaurant-client";
 
 // ---------- Calendar helpers (shop time zone) ----------
 let SHOP_TZ = DEFAULT_TZ; // set from settings on load
@@ -79,12 +79,13 @@ export default function ExpensesPage() {
 
   const load = useCallback(async () => {
     if (!tz) return;
-    const [e, o] = await Promise.all([
-      db.from("expenses").select("*").gte("spent_on", range.from).lte("spent_on", range.to)
-        .order("spent_on", { ascending: false }).order("created_at", { ascending: false }),
-      db.from("orders").select("total, payment_status").gte("created_at", startIso(range.from)).lt("created_at", endIso(range.to))
-        .not("status", "in", "(rejected,pending_payment)"),
-    ]);
+    // the branch chosen at the top (all branches together when none)
+    const b = clientBranchId();
+    let eq = db.from("expenses").select("*").gte("spent_on", range.from).lte("spent_on", range.to);
+    let oq = db.from("orders").select("total, payment_status").gte("created_at", startIso(range.from)).lt("created_at", endIso(range.to))
+      .not("status", "in", "(rejected,pending_payment)");
+    if (b) { eq = eq.eq("branch_id", b); oq = oq.eq("branch_id", b); }
+    const [e, o] = await Promise.all([eq.order("spent_on", { ascending: false }).order("created_at", { ascending: false }), oq]);
     setExpenses((e.data ?? []).map((x) => normalise(x) as Expense));
     setOrders((o.data ?? []).map((x) => normalise(x) as Pick<Order, "total" | "payment_status">));
   }, [db, range.from, range.to, tz]);
@@ -137,6 +138,7 @@ export default function ExpensesPage() {
       description: draft.description.trim(),
       paid_with: draft.paid_with,
       receipt_path,
+      ...(draft.id ? {} : { branch_id: clientBranchId() }), // new expenses belong to the chosen branch (else the main one)
     };
     const { error } = draft.id
       ? await db.from("expenses").update(row).eq("id", draft.id)

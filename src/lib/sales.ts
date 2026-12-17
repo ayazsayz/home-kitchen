@@ -52,15 +52,18 @@ export function rangeLabel(r: Range) {
 }
 
 /** All orders placed in these business days (cancelled included, unpaid card checkouts left out), page by page. */
-export async function loadOrders(db: SupabaseClient, r: Range, tz: string, h: number): Promise<Order[]> {
+/** Orders in the date range; with branchId, only that branch's. */
+export async function loadOrders(db: SupabaseClient, r: Range, tz: string, h: number, branchId?: string | null): Promise<Order[]> {
   const out: Order[] = [];
   for (let page = 0; page < 50; page++) {
-    const { data, error } = await db
+    let q = db
       .from("orders")
       .select("*, order_items(*)")
       .gte("created_at", bizStartIso(r.from, tz, h))
       .lt("created_at", bizEndIso(r.to, tz, h))
-      .neq("status", "pending_payment")
+      .neq("status", "pending_payment");
+    if (branchId) q = q.eq("branch_id", branchId);
+    const { data, error } = await q
       .order("created_at")
       .order("id")
       .range(page * 1000, page * 1000 + 999);
@@ -71,8 +74,10 @@ export async function loadOrders(db: SupabaseClient, r: Range, tz: string, h: nu
   return out;
 }
 
-export async function loadExpenses(db: SupabaseClient, r: Range): Promise<Expense[]> {
-  const { data } = await db.from("expenses").select("spent_on, amount, paid_with, category, description").gte("spent_on", r.from).lte("spent_on", r.to);
+export async function loadExpenses(db: SupabaseClient, r: Range, branchId?: string | null): Promise<Expense[]> {
+  let q = db.from("expenses").select("spent_on, amount, paid_with, category, description").gte("spent_on", r.from).lte("spent_on", r.to);
+  if (branchId) q = q.eq("branch_id", branchId);
+  const { data } = await q;
   return (data ?? []).map((e) => ({ ...e, amount: Number(e.amount) }));
 }
 
@@ -208,6 +213,7 @@ export type Closing = ReturnType<typeof closingFor>;
 
 export type DayClosing = {
   day: string;
+  branch_id?: string | null;
   orders: number;
   net_sales: number;
   expected_cash: number;

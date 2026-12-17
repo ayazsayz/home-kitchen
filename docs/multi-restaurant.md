@@ -126,6 +126,20 @@ The login page accepts `?next=/platform` (only `/admin…` or `/platform…` pat
 
 `branches.restaurant_id` defaults to the signed-in owner's restaurant (added in 022), so owners can add branches from Settings.
 
+### Reports per branch
+
+All reports follow the branch chosen in the menu bar. With "All branches" they combine every branch.
+
+| Screen | Per branch |
+| --- | --- |
+| Sales → Overview | Figures for the chosen branch, or all together. With "All branches" it adds a **By branch** table (orders, net sales, average order, share), also exported to Excel as a "Branches" sheet. A line under the tabs says which branch is shown |
+| Sales → Day closing | Each branch counts its own drawer and closes its own day (`day_closings` key: restaurant, branch, day). With "All branches", closing is disabled with a note, and past closings from every branch are listed with the branch name (also in the Excel export) |
+| Sales → Search orders | Only the chosen branch's orders. With "All branches", each order shows its branch |
+| Expenses | Only the chosen branch's expenses, and its cash in hand. New expenses belong to the chosen branch (else main). Branch profit in Sales uses that branch's expenses |
+| Rider cash handovers | Recorded with the chosen branch (else main). Rider balances stay per rider across branches |
+
+`loadOrders()` and `loadExpenses()` in `src/lib/sales.ts` take an optional branch id.
+
 ## Tests
 
 - `tests/e2e/40-tenant-isolation.test.js`: database security between two restaurants.
@@ -140,6 +154,11 @@ The login page accepts `?next=/platform` (only `/admin…` or `/platform…` pat
   - stock and purchases per branch, "All branches" totals;
   - delivery area per branch, staff branches;
   - customers seeing the branch price.
+- `tests/e2e/90-branch-reports.test.js`:
+  - Sales for all branches with the By branch table, and for one branch;
+  - search showing the branch;
+  - day closing per branch (and refused for "All branches");
+  - expenses per branch.
 - `tests/e2e/60-platform-onboarding.test.js`:
   - who can open the portal;
   - creating a restaurant (and the failure cases);
@@ -159,7 +178,9 @@ The login page accepts `?next=/platform` (only `/admin…` or `/platform…` pat
 **Phase 2 — branches:**
 1. Branch data, the customer branch picker, the staff branch switcher, boards and POS per branch, prices / availability / areas / stock per branch, and staff limited to branches (migration 022). ✅
 2. Managing branches in the screens: Settings → Branches, per-branch price and sold-out in Menu, staff branches, delivery areas per branch, stock and purchases per branch. ✅
-3. Reports per branch or combined: Sales 360, day closing per branch, rider cash.
+3. Reports per branch or combined: Sales 360 with a By branch table, day closing per branch, search, expenses and rider cash per branch. ✅
+
+**Phase 2 is complete.**
 
 **Later phases:**
 - **Phase 3 — rest of the portal:** plans and limits, page access per plan, log in as a restaurant (with audit log), usage dashboard, announcements.

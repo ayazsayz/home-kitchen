@@ -65,8 +65,7 @@ const cleanup = () => {
   check(sql(`select count(*) from branch_menu where branch_id = '${mainB}' and menu_item_id = '${biryani}'`) === "0", "nothing kept for a branch that matches the menu again");
 
   // switch to Clifton: the list's sold-out switch is for Clifton only
-  await o.selectOption("select[aria-label=Branch]", cl);
-  await o.waitForLoadState("load");
+  await Promise.all([o.waitForEvent("load"), o.selectOption("select[aria-label=Branch]", cl)]); // the switcher reloads the page
   await o.waitForTimeout(1200);
   check((await o.textContent("body")).includes("· Clifton"), "with Clifton chosen, the menu list shows Clifton's availability");
   await o.click("[aria-label='Samosa (2 pcs) available at Clifton']");
@@ -96,8 +95,7 @@ const cleanup = () => {
   check(sql(`select count(*) from purchases where branch_id = '${cl}'`) === "1", "purchase made in Clifton belongs to Clifton");
 
   // all branches: totals, no adjusting
-  await o.selectOption("select[aria-label=Branch]", "all");
-  await o.waitForLoadState("load");
+  await Promise.all([o.waitForEvent("load"), o.selectOption("select[aria-label=Branch]", "all")]); // the switcher reloads the page
   await o.goto(`${BASE}/admin/stock`);
   await o.waitForSelector("[data-testid=stock-all-branches]");
   check(!(await o.isVisible("[aria-label='Waste or adjust Clifton Oil']")), "All branches: totals only, adjusting needs a branch");
@@ -133,8 +131,7 @@ const cleanup = () => {
   // ---- customers see it
   const c = await (await b.newContext()).newPage();
   await c.goto(`${BASE}/`);
-  await c.selectOption("#branch", cl);
-  await c.waitForLoadState("load");
+  await Promise.all([c.waitForEvent("load"), c.selectOption("#branch", cl)]);
   await c.waitForSelector("[data-testid=branch-picker]");
   check((await c.locator(`[data-testid=dish-grid] li:has-text("Chicken Biryani")`).first().textContent()).includes("33"), "customers at Clifton see Clifton's price");
 

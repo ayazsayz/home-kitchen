@@ -8,7 +8,7 @@ import type { Order } from "@/lib/types";
 import Overview from "./Overview";
 import Closing from "./Closing";
 import OrdersSearch from "./OrdersSearch";
-import { clientRestaurantId } from "@/lib/restaurant-client";
+import { clientBranchId, clientRestaurantId } from "@/lib/restaurant-client";
 
 const TABS = [
   { key: "overview", label: "Overview" },
@@ -30,6 +30,9 @@ export type SalesData = {
   compare: boolean;
   loading: boolean;
   error: string;
+  /** the restaurant's branches; branch = the one chosen in the menu bar (null = all branches together) */
+  branches: { id: string; name: string }[];
+  branch: string | null;
 };
 
 /** Sales: Overview (the 360° view), Day closing (cash count), Search orders — each exports to Excel. */
@@ -41,10 +44,15 @@ export default function SalesDashboard() {
   const [preset, setPreset] = useState<PresetKey | "custom">("today");
   const [range, setRange] = useState<Range | null>(null);
   const [compare, setCompare] = useState(true);
-  const [data, setData] = useState<Omit<SalesData, "compare" | "fpCommission">>({
+  const [data, setData] = useState<Omit<SalesData, "compare" | "fpCommission" | "branches" | "branch">>({
     range: { from: "", to: "" }, prevRange: { from: "", to: "" }, orders: [], prevOrders: [], expenses: [], prevExpenses: [], costs: {}, loading: true, error: "",
   });
   const [reload, setReload] = useState(0);
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    db.from("branches").select("id, name, is_main").eq("restaurant_id", clientRestaurantId()).eq("active", true).order("is_main", { ascending: false }).order("sort")
+      .then(({ data }) => setBranches(data ?? []));
+  }, [db]);
 
   // tab from the address (#closing), so it can be bookmarked
   useEffect(() => {
@@ -82,7 +90,8 @@ export default function SalesDashboard() {
     let gone = false;
     const prev = previousRange(range);
     setData((d) => ({ ...d, loading: true, error: "" }));
-    Promise.all([loadOrders(db, range, tz, dayEnd), loadOrders(db, prev, tz, dayEnd), loadExpenses(db, range), loadExpenses(db, prev)])
+    const b = clientBranchId();
+    Promise.all([loadOrders(db, range, tz, dayEnd, b), loadOrders(db, prev, tz, dayEnd, b), loadExpenses(db, range, b), loadExpenses(db, prev, b)])
       .then(([orders, prevOrders, expenses, prevExpenses]) => {
         if (!gone) setData({ range, prevRange: prev, orders, prevOrders, expenses, prevExpenses, costs: {}, loading: false, error: "" });
       })
@@ -99,7 +108,7 @@ export default function SalesDashboard() {
   const setFrom = (v: string) => v && range && (setPreset("custom"), setRange({ from: v, to: v > range.to ? v : range.to }));
   const setTo = (v: string) => v && range && (setPreset("custom"), setRange({ from: v < range.from ? v : range.from, to: v }));
 
-  const sales: SalesData = { ...data, costs, fpCommission, compare };
+  const sales: SalesData = { ...data, costs, fpCommission, compare, branches, branch: clientBranchId() };
 
   return (
     <div className="space-y-4">
@@ -151,7 +160,12 @@ export default function SalesDashboard() {
 
       {tab === "overview" && ready && data.range.from && <Overview shop={shop} s={sales} />}
       {tab !== "closing" && !data.range.from && <p className="text-muted">Loading…</p>}
-      {tab === "closing" && ready && <Closing shop={shop} fpCommission={fpCommission} onSaved={() => setReload((n) => n + 1)} />}
+      {branches.length > 1 && (
+        <p className="text-sm text-muted" data-testid="sales-branch">
+          🏬 {clientBranchId() ? <>Figures for <b>{branches.find((b) => b.id === clientBranchId())?.name}</b></> : <>All branches together</>} · change at the top of the screen
+        </p>
+      )}
+      {tab === "closing" && ready && <Closing shop={shop} fpCommission={fpCommission} onSaved={() => setReload((n) => n + 1)} branches={branches} />}
       {tab === "orders" && ready && data.range.from && <OrdersSearch shop={shop} s={sales} />}
     </div>
   );
