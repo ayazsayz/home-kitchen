@@ -7,6 +7,8 @@ import PlansEditor from "./PlansEditor";
 import AuditLog from "./AuditLog";
 import UsageDashboard from "./UsageDashboard";
 import AnnouncementsEditor from "./AnnouncementsEditor";
+import BillingTab from "./BillingTab";
+import type { InvoiceRow } from "@/lib/billing";
 import type { PlatformUsage } from "@/lib/platform";
 import type { AnnouncementRow } from "@/lib/announcements";
 import type { AuditRow } from "@/lib/support";
@@ -40,11 +42,11 @@ function Use({ used, max }: { used: number; max: number | null }) {
   return <span className={pct >= 1 ? "font-semibold text-red-700" : pct >= 0.8 ? "text-amber-700" : ""}>{used}{max != null && <span className="text-muted"> / {max}</span>}</span>;
 }
 
-type Tab = "restaurants" | "usage" | "announcements" | "plans" | "audit";
-const TABS: [Tab, string][] = [["restaurants", "Restaurants"], ["usage", "Usage"], ["announcements", "Announcements"], ["plans", "Plans"], ["audit", "Audit log"]];
+type Tab = "restaurants" | "usage" | "billing" | "announcements" | "plans" | "audit";
+const TABS: [Tab, string][] = [["restaurants", "Restaurants"], ["usage", "Usage"], ["billing", "Billing"], ["announcements", "Announcements"], ["plans", "Plans"], ["audit", "Audit log"]];
 type Support = { restaurantId: string; until: string } | null;
-export default function PlatformHome({ email, rows: initial, domain, countries, plans: initialPlans, audit, support, expired = false, usage, announcements }: {
-  email: string; rows: RestaurantRow[]; domain: string; countries: { code: string; label: string }[]; plans: Plan[]; audit: AuditRow[]; support: Support; expired?: boolean; usage: PlatformUsage; announcements: AnnouncementRow[];
+export default function PlatformHome({ email, rows: initial, domain, countries, plans: initialPlans, audit, support, expired = false, usage, announcements, invoices }: {
+  email: string; rows: RestaurantRow[]; domain: string; countries: { code: string; label: string }[]; plans: Plan[]; audit: AuditRow[]; support: Support; expired?: boolean; usage: PlatformUsage; announcements: AnnouncementRow[]; invoices: InvoiceRow[];
 }) {
   const [rows, setRows] = useState(initial);
   const [plans, setPlans] = useState(initialPlans);
@@ -146,7 +148,7 @@ export default function PlatformHome({ email, rows: initial, domain, countries, 
           </div>
         </form>
       )}
-      {tab === "usage" ? <UsageDashboard u={usage} rows={rows} plans={plans} /> : tab === "announcements" ? <AnnouncementsEditor initial={announcements} plans={plans} restaurants={rows.map((r) => ({ id: r.id, name: r.name }))} /> : tab === "audit" ? <AuditLog initial={audit} restaurants={rows.map((r) => ({ id: r.id, name: r.name }))} plans={plans} /> : tab === "plans" ? <PlansEditor plans={plans} onChange={(p) => { setPlans(p); refresh(); }} /> : <>
+      {tab === "billing" ? <BillingTab initial={invoices} restaurants={rows.map((r) => ({ id: r.id, name: r.name, currency: r.currency }))} /> : tab === "usage" ? <UsageDashboard u={usage} rows={rows} plans={plans} /> : tab === "announcements" ? <AnnouncementsEditor initial={announcements} plans={plans} restaurants={rows.map((r) => ({ id: r.id, name: r.name }))} /> : tab === "audit" ? <AuditLog initial={audit} restaurants={rows.map((r) => ({ id: r.id, name: r.name }))} plans={plans} /> : tab === "plans" ? <PlansEditor plans={plans} onChange={(p) => { setPlans(p); refresh(); }} /> : <>
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[["Restaurants", rows.length], ["Live", live.length], ["On trial", rows.filter((r) => r.status === "trial").length], ["Orders (30 days)", rows.reduce((n, r) => n + r.orders30, 0)]].map(([k, v]) => (
           <div key={k as string} className="card p-4">
@@ -260,6 +262,10 @@ Password: ${created.ownerPassword}`}</pre>
                     {!r.plan_id && <option value="">— (everything)</option>}
                     {plans.map((p) => <option key={p.id} value={p.id}>{p.name}{p.active ? "" : " (old)"}</option>)}
                   </select>
+                  <label className="mt-1 flex items-center gap-1 text-xs text-muted" title="Empty = not billed">Paid until
+                    <input type="date" aria-label={`Paid until of ${r.name}`} className="rounded border border-line px-1" value={day(r.paid_until)}
+                      onChange={(e) => patch(r.id, { paid_until: e.target.value || null })} />
+                  </label>
                   {r.status === "trial" && (
                     <label className="mt-1 flex items-center gap-1 text-xs text-muted">Trial ends
                       <input type="date" aria-label={`Trial end of ${r.name}`} className="rounded border border-line px-1" value={day(r.trial_ends_at)}
