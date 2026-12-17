@@ -8,13 +8,18 @@ import { printReport } from "@/lib/ticket";
 import { downloadXlsx, moneyFmt, type Sheet } from "@/lib/xlsx";
 import type { Order } from "@/lib/types";
 import DailySummaryCard from "../DailySummaryCard";
+import { clientBranchId } from "@/lib/restaurant-client";
 import { ExportButton, ordersSheet, STATUS, type Shop } from "./shared";
 
 const dayLong = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const noTable = (e: { code?: string; message?: string } | null) => !!e && (e.code === "42P01" || e.code === "PGRST205" || /day_closings/.test(e.message ?? ""));
 
 /** End-of-day report for one business day + cash count ("close the day") + past closings. */
-export default function Closing({ shop, onSaved, fpCommission = 0 }: { shop: Shop; onSaved?: () => void; fpCommission?: number }) {
+export default function Closing({ shop, onSaved, fpCommission = 0, branches = [] }: { shop: Shop; onSaved?: () => void; fpCommission?: number; branches?: { id: string; name: string }[] }) {
+  // a day is closed per branch: the branch chosen at the top (one branch only = that one)
+  const branch = clientBranchId();
+  const needBranch = branches.length > 1 && !branch;
+  const branchName = (id?: string | null) => branches.find((b) => b.id === id)?.name ?? "";
   const db = useMemo(() => supabaseBrowser(), []);
   const { cur, tz, dayEnd } = shop;
   const today = bizToday(tz, dayEnd);
@@ -35,10 +40,11 @@ export default function Closing({ shop, onSaved, fpCommission = 0 }: { shop: Sho
   const load = useCallback(async () => {
     setLoading(true);
     const r = { from: day, to: day };
+    const one = db.from("day_closings").select("*").eq("day", day);
     const [o, e, c] = await Promise.all([
-      loadOrders(db, r, tz, dayEnd).catch(() => [] as Order[]),
-      loadExpenses(db, r),
-      db.from("day_closings").select("*").eq("day", day).maybeSingle(),
+      loadOrders(db, r, tz, dayEnd, branch).catch(() => [] as Order[]),
+      loadExpenses(db, r, branch),
+      branch ? one.eq("branch_id", branch).maybeSingle() : needBranch ? Promise.resolve({ data: null, error: null }) : one.maybeSingle(),
     ]);
     setOrders(o);
     setExpenses(e);
@@ -48,17 +54,19 @@ export default function Closing({ shop, onSaved, fpCommission = 0 }: { shop: Sho
     setCounted(row ? String(row.counted_cash) : "");
     setNote(row?.note ?? "");
     setLoading(false);
-  }, [db, day, tz, dayEnd]);
+  }, [db, day, tz, dayEnd, branch, needBranch]);
   useEffect(() => {
     load();
     setMsg("");
   }, [load]);
 
   const loadPast = useCallback(async () => {
-    const { data, error } = await db.from("day_closings").select("*").gte("day", pastFrom).lte("day", pastTo).order("day", { ascending: false });
+    let q = db.from("day_closings").select("*").gte("day", pastFrom).lte("day", pastTo);
+    if (branch) q = q.eq("branch_id", branch);
+    const { data, error } = await q.order("day", { ascending: false });
     if (noTable(error)) return setHasTable(false);
     setPast((data ?? []).map(normal));
-  }, [db, pastFrom, pastTo]);
+  }, [db, pastFrom, pastTo, branch]);
   useEffect(() => {
     loadPast();
   }, [loadPast]);
@@ -68,13 +76,14 @@ export default function Closing({ shop, onSaved, fpCommission = 0 }: { shop: Sho
   const diff = countedNum === null || !Number.isFinite(countedNum) ? null : roundMoney(countedNum - c.expectedCash, 3);
 
   async function closeDay() {
+    if (needBranch) return setMsg("Choose the branch at the top of the screen — each branch closes its own day.");
     if (countedNum === null || !Number.isFinite(countedNum) || countedNum < 0) return setMsg("Enter the cash you counted in the drawer.");
     setBusy(true);
     const { data: u } = await db.auth.getUser();
     const { data: me } = await db.from("staff").select("name").eq("user_id", u.user?.id ?? "").maybeSingle();
     const { error } = await db.from("day_closings").upsert({
       day, orders: c.orders, net_sales: c.net, expected_cash: c.expectedCash, counted_cash: countedNum, note: note.trim().slice(0, 300),
-      closed_by_name: me?.name ?? "", closed_at: new Date().toISOString(),
+      closed_by_name: me?.name ?? "", closed_at: new Date().toISOString(), ...(branch ? { branch_id: branch } : {}),
     });
     setBusy(false);
     if (error) return setMsg(noTable(error) ? "Saving closings needs a quick database update (migration 017)." : error.message);
@@ -141,9 +150,9 @@ export default function Closing({ shop, onSaved, fpCommission = 0 }: { shop: Sho
     };
     const pastSheet: Sheet = {
       name: "Past closings",
-      rows: [["Day", "Orders", "Net sales", "Cash expected", "Cash counted", "Difference", "Closed by", "Note"], ...past.map((p) => [p.day, p.orders, p.net_sales, p.expected_cash, p.counted_cash, p.difference, p.closed_by_name, p.note])],
-      widths: [12, 8, 14, 14, 14, 12, 14, 36],
-      numFmt: [null, "0", m, m, m, m, null, null],
+      rows: [["Day", "Branch", "Orders", "Net sales", "Cash expected", "Cash counted", "Difference", "Closed by", "Note"], ...past.map((p) => [p.day, branchName(p.branch_id), p.orders, p.net_sales, p.expected_cash, p.counted_cash, p.difference, p.closed_by_name, p.note])],
+      widths: [12, 14, 8, 14, 14, 14, 12, 14, 36],
+      numFmt: [null, null, "0", m, m, m, m, null, null],
     };
     const exp: Sheet = {
       name: "Expenses",
@@ -179,8 +188,13 @@ export default function Closing({ shop, onSaved, fpCommission = 0 }: { shop: Sho
         <p className="text-muted">Loading…</p>
       ) : (
         <div className="grid items-start gap-5 lg:grid-cols-2">
+          {needBranch && (
+            <p className="card bg-cream p-3 text-sm lg:col-span-2" data-testid="closing-pick-branch">
+              🏬 Each branch counts its own cash drawer and closes its own day. Choose a branch at the top of the screen to close its day. Below: all branches&apos; past closings.
+            </p>
+          )}
           <section className="card p-4" data-testid="closing-summary">
-            <h2 className="mb-2 font-semibold">Closing summary · {dayLong(day)}</h2>
+            <h2 className="mb-2 font-semibold">Closing summary · {dayLong(day)}{branch && branches.length > 1 ? ` · ${branchName(branch)}` : ""}</h2>
             <table className="w-full text-sm">
               <tbody>
                 {lines.map(([l, v, k]) => (
@@ -220,7 +234,7 @@ export default function Closing({ shop, onSaved, fpCommission = 0 }: { shop: Sho
                     <label htmlFor="closing-note" className="text-xs text-muted">Note (optional)</label>
                     <input id="closing-note" className="input" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. rider kept change for order #1291" />
                   </div>
-                  <button type="button" className="btn w-full" onClick={closeDay} disabled={busy}>{saved ? "Update closing" : "Close the day"}</button>
+                  <button type="button" className="btn w-full" onClick={closeDay} disabled={busy || needBranch}>{saved ? "Update closing" : "Close the day"}</button>
                 </>
               )}
             </section>
@@ -265,8 +279,8 @@ export default function Closing({ shop, onSaved, fpCommission = 0 }: { shop: Sho
               </thead>
               <tbody>
                 {past.map((p) => (
-                  <tr key={p.day} className="cursor-pointer border-t border-line hover:bg-cream/60" onClick={() => setDay(p.day)}>
-                    <td className="py-1.5"><button type="button" className="text-brand">{dayLong(p.day)}</button></td>
+                  <tr key={`${p.day}-${p.branch_id ?? ""}`} className="cursor-pointer border-t border-line hover:bg-cream/60" onClick={() => setDay(p.day)}>
+                    <td className="py-1.5"><button type="button" className="text-brand">{dayLong(p.day)}</button>{needBranch && <span className="block text-xs text-muted">{branchName(p.branch_id)}</span>}</td>
                     <td className="py-1.5 text-right">{p.orders}</td>
                     <td className="py-1.5 text-right font-medium">{money(p.net_sales, cur)}</td>
                     <td className="py-1.5 text-right">{money(p.expected_cash, cur)}</td>

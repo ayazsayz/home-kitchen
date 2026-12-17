@@ -113,7 +113,8 @@ export default function OrdersSearch({ shop, s }: { shop: Shop; s: SalesData }) 
             </thead>
             <tbody>
               {list.slice(0, shown).map((o) => (
-                <Row key={o.id} o={o} shop={shop} open={open === o.id} toggle={() => setOpen(open === o.id ? null : o.id)} />
+                <Row key={o.id} o={o} shop={shop} open={open === o.id} toggle={() => setOpen(open === o.id ? null : o.id)}
+                  branch={!s.branch && s.branches.length > 1 ? s.branches.find((b) => b.id === (o as Order & { branch_id?: string }).branch_id)?.name : undefined} />
               ))}
             </tbody>
           </table>
@@ -127,14 +128,14 @@ export default function OrdersSearch({ shop, s }: { shop: Shop; s: SalesData }) 
   );
 }
 
-function Row({ o, shop, open, toggle }: { o: Order; shop: Shop; open: boolean; toggle: () => void }) {
+function Row({ o, shop, open, toggle, branch }: { o: Order; shop: Shop; open: boolean; toggle: () => void; branch?: string }) {
   const { cur, tz, dayEnd } = shop;
   const cancelled = isCancelled(o);
   const items = (o.order_items ?? []).map((i) => `${i.qty}× ${i.name}`).join(", ");
   return (
     <>
       <tr className={`border-t border-line ${cancelled ? "text-muted" : ""}`} data-testid="order-row">
-        <td className="p-2"><button type="button" className="font-bold text-brand" onClick={toggle} aria-expanded={open}>#{o.order_no}</button>{o.external_ref ? <span className="block text-xs text-pink-800">🐼 {o.external_ref}</span> : null}</td>
+        <td className="p-2"><button type="button" className="font-bold text-brand" onClick={toggle} aria-expanded={open}>#{o.order_no}</button>{o.external_ref ? <span className="block text-xs text-pink-800">🐼 {o.external_ref}</span> : null}{branch && <span className="block text-xs text-muted">🏬 {branch}</span>}</td>
         <td className="whitespace-nowrap p-2">{bizDate(o.created_at, tz, dayEnd).slice(5).replace("-", "/")} · {timeShort(o.created_at, tz)}</td>
         <td className="p-2">{o.customer_name}<span className="block text-xs text-muted">{o.customer_phone}</span></td>
         <td className="max-w-[18rem] truncate p-2 text-muted" title={items}>{items}</td>

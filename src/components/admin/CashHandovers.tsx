@@ -5,6 +5,7 @@ import { money, normalise, type Currency } from "@/lib/format";
 import { timeShort } from "@/lib/tz";
 import { driverBalances, type DriverCash } from "@/lib/cash";
 import type { CashHandover } from "@/lib/types";
+import { clientBranchId } from "@/lib/restaurant-client";
 
 /** Loads cash collected by drivers (delivered cash orders) and handovers. RLS limits drivers to their own rows. */
 function useCash(db: SupabaseClient, refreshKey: unknown, enabled = true) {
@@ -45,7 +46,7 @@ export function CashPanel({ db, cur, tz, me, refreshKey }: {
     setBusy(true);
     const { error } = await db.from("cash_handovers").insert({
       driver_id: open.driverId, driver_name: open.name, amount: a, note: note.trim().slice(0, 200),
-      received_by: me.userId || null, received_by_name: me.name,
+      received_by: me.userId || null, received_by_name: me.name, branch_id: clientBranchId(),
     });
     setBusy(false);
     if (error) return setMsg(error.message);

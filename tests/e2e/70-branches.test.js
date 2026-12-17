@@ -46,8 +46,7 @@ const cleanup = () => {
   check(await c.isVisible("[data-testid=branch-picker]"), "customers can choose the branch");
   const priceOf = async (name) => (await c.locator(`[data-testid=dish-grid] li:has-text("${name}")`).first().textContent()) || "";
   check((await priceOf("Chicken Biryani")).includes("28"), "main branch: menu price 28");
-  await c.selectOption("#branch", gul);
-  await c.waitForLoadState("load");
+  await Promise.all([c.waitForEvent("load"), c.selectOption("#branch", gul)]);
   await c.waitForSelector("[data-testid=branch-picker]");
   check((await priceOf("Chicken Biryani")).includes("30"), "Gulshan: its own price 30");
   check(/sold out/i.test(await priceOf("Samosa")), "Gulshan: Samosa sold out there");
@@ -91,8 +90,7 @@ const cleanup = () => {
   await s.waitForTimeout(1500);
   let board = await s.textContent("body");
   check(board.includes(`#${orderNos(o2.body.id)}`) && board.includes(`#${orderNos(zoneGul.body.id)}`), "All branches: board shows both branches' orders");
-  await s.selectOption("select[aria-label=Branch]", gul);
-  await s.waitForLoadState("load");
+  await Promise.all([s.waitForEvent("load"), s.selectOption("select[aria-label=Branch]", gul)]); // the switcher reloads the page
   await s.waitForTimeout(1500);
   board = await s.textContent("body");
   check(board.includes(`#${orderNos(zoneGul.body.id)}`) && !board.includes(`#${orderNos(o2.body.id)}`), "Gulshan chosen: board shows only Gulshan's orders");

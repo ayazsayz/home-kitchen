@@ -1,6 +1,6 @@
 "use client";
 import { useMemo } from "react";
-import { decimalsOf, money } from "@/lib/format";
+import { decimalsOf, money, roundMoney } from "@/lib/format";
 import { analyse, CHANNELS, PAY_LABEL, daysIn, rangeLabel, type Analysis } from "@/lib/sales";
 import { zoned } from "@/lib/tz";
 import { downloadXlsx, moneyFmt, type Cell, type Sheet } from "@/lib/xlsx";
@@ -53,6 +53,7 @@ export default function Overview({ shop, s }: { shop: Shop; s: SalesData }) {
   const maxBar = Math.max(1, ...chart.map((c) => Math.max(c.cur, s.compare ? c.prev : 0)));
 
   const k = a.kpi, q = p.kpi;
+  const byBranch = useMemo(() => branchRows(s), [s]);
 
   function exportExcel() {
     downloadXlsx(`sales-overview-${fileDate(s.range.from, s.range.to)}`, overviewWorkbook(a, p, s, shop));
@@ -147,6 +148,27 @@ export default function Overview({ shop, s }: { shop: Shop; s: SalesData }) {
           </div>
 
           <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
+            {byBranch.length > 0 && (
+              <section className="card space-y-3 p-4 lg:col-span-2" data-testid="by-branch">
+                <h3 className="font-semibold">By branch</h3>
+                <table className="w-full text-sm">
+                  <thead className="text-left text-muted">
+                    <tr><th className="py-1 font-medium">Branch</th><th className="py-1 text-right font-medium">Orders</th><th className="py-1 text-right font-medium">Net sales</th><th className="py-1 text-right font-medium">Average order</th><th className="py-1 text-right font-medium">Share</th></tr>
+                  </thead>
+                  <tbody>
+                    {byBranch.map((r) => (
+                      <tr key={r.name} className="border-t border-line">
+                        <td className="py-1.5">{r.name}</td>
+                        <td className="py-1.5 text-right">{r.orders}</td>
+                        <td className="py-1.5 text-right font-medium">{money(r.net, cur)}</td>
+                        <td className="py-1.5 text-right">{money(r.avg, cur)}</td>
+                        <td className="py-1.5 text-right text-muted">{r.share}%</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </section>
+            )}
             <section className="card space-y-3 p-4" data-testid="by-channel">
               <h3 className="font-semibold">Where orders come from</h3>
               {a.channels.map((c) => (
@@ -337,8 +359,13 @@ function overviewWorkbook(a: Analysis, p: Analysis, s: SalesData, shop: Shop): S
     numFmt: [null, null, null, null, m],
     bold: [s.expenses.length + 2],
   };
+  const br = branchRows(s);
+  const branchSheet: Sheet | null = br.length
+    ? { name: "Branches", rows: [["Branch", "Orders", "Net sales", "Average order", "Share"], ...br.map((r) => [r.name, r.orders, r.net, r.avg, r.share / 100])], widths: [22, 10, 14, 14, 8], numFmt: [null, "0", m, m, "0%"] }
+    : null;
   return [
     summary,
+    ...(branchSheet ? [branchSheet] : []),
     byDay,
     hoursSheet,
     groupSheet("Channels", "From", a.channels, (x) => CHANNELS[x as keyof typeof CHANNELS] ?? x),
@@ -351,4 +378,16 @@ function overviewWorkbook(a: Analysis, p: Analysis, s: SalesData, shop: Shop): S
     expenses,
     ordersSheet("Orders", s.orders, shop),
   ];
+}
+
+/** Orders and sales per branch — only when looking at all branches of a restaurant that has several. */
+function branchRows(s: SalesData) {
+  if (s.branch || s.branches.length < 2) return [];
+  const sold = s.orders.filter((o) => o.status !== "rejected");
+  const total = sold.reduce((n, o) => n + o.total, 0);
+  return s.branches.map((b) => {
+    const mine = sold.filter((o) => (o as Order & { branch_id?: string }).branch_id === b.id);
+    const net = roundMoney(mine.reduce((n, o) => n + o.total, 0), 3);
+    return { name: b.name, orders: mine.length, net, avg: mine.length ? roundMoney(net / mine.length, 3) : 0, share: total ? Math.round((net / total) * 100) : 0 };
+  });
 }
