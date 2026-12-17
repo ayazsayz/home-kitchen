@@ -13,6 +13,10 @@ const ACTION: Record<string, string> = {
   plan_create: "Created plan",
   plan_update: "Changed plan",
   plan_delete: "Deleted plan",
+  announcement_create: "📢 Published announcement",
+  announcement_update: "Changed announcement",
+  announcement_end: "Ended announcement",
+  announcement_delete: "Deleted announcement",
 };
 
 /** Portal → Audit log: who did what, newest first, optionally for one restaurant. */
@@ -41,6 +45,7 @@ export default function AuditLog({ initial, restaurants, plans }: { initial: Aud
     }
     if (r.action === "restaurant_create") return `${d.slug} · ${d.status} · owner ${d.owner}`;
     if (r.action.startsWith("plan_")) return String(d.plan ?? "");
+    if (r.action.startsWith("announcement_")) return String(d.title ?? "");
     return "";
   }
 

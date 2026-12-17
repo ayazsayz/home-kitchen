@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import PlatformHome from "@/components/platform/PlatformHome";
-import { COUNTRIES, currentPlatformAdmin, listPlans, listRestaurants } from "@/lib/platform";
+import { COUNTRIES, currentPlatformAdmin, listPlans, listRestaurants, platformUsage } from "@/lib/platform";
+import { listAnnouncements } from "@/lib/announcements";
 import { supabaseAdmin, supabaseServer } from "@/lib/supabase-server";
 import { endIfExpired, listAudit } from "@/lib/support";
 
@@ -27,5 +28,7 @@ export default async function PlatformPage({ searchParams }: { searchParams: Pro
   const { data: row } = ended ? { data: null } : await supabaseAdmin().from("staff").select("restaurant_id, support_until").eq("user_id", admin.userId).not("support_until", "is", null).maybeSingle();
   const sup = row && Date.parse(row.support_until) > Date.now() ? row : null;
   const domain = (process.env.PLATFORM_DOMAIN || "").split(",")[0]?.trim() || "";
-  return <PlatformHome email={admin.email} rows={await listRestaurants()} plans={await listPlans()} domain={domain} audit={await listAudit()} support={sup ? { restaurantId: sup.restaurant_id, until: sup.support_until } : null} expired={expired} countries={Object.entries(COUNTRIES).map(([code, c]) => ({ code, label: c.label }))} />;
+  const [rows, plans, audit, announcements] = await Promise.all([listRestaurants(), listPlans(), listAudit(), listAnnouncements()]);
+  const usage = await platformUsage(rows, plans);
+  return <PlatformHome email={admin.email} rows={rows} plans={plans} usage={usage} announcements={announcements} domain={domain} audit={audit} support={sup ? { restaurantId: sup.restaurant_id, until: sup.support_until } : null} expired={expired} countries={Object.entries(COUNTRIES).map(([code, c]) => ({ code, label: c.label }))} />;
 }

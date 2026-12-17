@@ -177,3 +177,58 @@ export function cleanPlan(b: Record<string, unknown>): Omit<Plan, "id"> | string
     active: b.active !== false,
   };
 }
+
+export type UsageDay = { day: string; orders: number };
+export type PlatformUsage = {
+  days: UsageDay[];
+  ordersToday: number;
+  orders30: number;
+  ordersPrev30: number;
+  sales30: Record<string, number>;
+  mrr: Record<string, number>;
+  activeWeek: number;
+  perRestaurant: Record<string, { orders30: number; ordersPrev30: number; orders7: number }>;
+};
+
+/** Numbers for the portal's Usage tab (last 30 days vs the 30 before). */
+export async function platformUsage(rows: RestaurantRow[], plans: Plan[]): Promise<PlatformUsage> {
+  const { data } = await supabaseAdmin().rpc("platform_daily", { days: 61 });
+  const list = (data ?? []) as { day: string; restaurant_id: string; orders: number; sales: number }[];
+  const iso = (d: Date) => d.toISOString().slice(0, 10);
+  const today = iso(new Date());
+  const ago = (n: number) => iso(new Date(Date.now() - n * 86400000));
+  const from30 = ago(29), from60 = ago(59), from7 = ago(6);
+  const days: UsageDay[] = Array.from({ length: 30 }, (_, i) => ({ day: ago(29 - i), orders: 0 }));
+  const per: PlatformUsage["perRestaurant"] = {};
+  const sales30: Record<string, number> = {};
+  let orders30 = 0, ordersPrev30 = 0, ordersToday = 0;
+  for (const x of list) {
+    const n = Number(x.orders), d = String(x.day).slice(0, 10);
+    const p = (per[x.restaurant_id] ??= { orders30: 0, ordersPrev30: 0, orders7: 0 });
+    if (d >= from30) {
+      orders30 += n; p.orders30 += n;
+      const day = days.find((y) => y.day === d);
+      if (day) day.orders += n;
+      const cur = rows.find((r) => r.id === x.restaurant_id)?.currency || "PKR";
+      sales30[cur] = (sales30[cur] ?? 0) + Number(x.sales);
+      if (d >= from7) p.orders7 += n;
+      if (d === today) ordersToday += n;
+    } else if (d >= from60) {
+      ordersPrev30 += n; p.ordersPrev30 += n;
+    }
+  }
+  // monthly recurring revenue: paying restaurants' plan prices (yearly ÷ 12)
+  const mrr: Record<string, number> = {};
+  for (const r of rows) {
+    if (r.status !== "active" && r.status !== "overdue") continue;
+    const plan = plans.find((p) => p.id === r.plan_id);
+    if (!plan) continue;
+    const m = r.billing_cycle === "yearly" ? plan.price_yearly / 12 : plan.price_monthly;
+    mrr[plan.currency] = Math.round((mrr[plan.currency] ?? 0) + m);
+  }
+  return {
+    days, ordersToday, orders30, ordersPrev30, sales30, mrr,
+    activeWeek: Object.values(per).filter((p) => p.orders7 > 0).length,
+    perRestaurant: per,
+  };
+}
