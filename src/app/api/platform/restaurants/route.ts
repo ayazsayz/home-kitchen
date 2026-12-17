@@ -1,6 +1,6 @@
 import { audit } from "@/lib/support";
 import { NextResponse } from "next/server";
-import { checkNewRestaurant, createRestaurant, currentPlatformAdmin, listRestaurants, type NewRestaurant } from "@/lib/platform";
+import { checkNewRestaurant, createRestaurant, currentPlatformAdmin, platformCan, listRestaurants, type NewRestaurant } from "@/lib/platform";
 
 export const dynamic = "force-dynamic";
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
@@ -12,8 +12,8 @@ export async function GET() {
 
 /** New restaurant with its main branch, settings and owner login. */
 export async function POST(req: Request) {
-  const admin = await currentPlatformAdmin();
-  if (!admin) return bad("Platform admins only", 403);
+  const admin = await platformCan("restaurants");
+  if (!admin) return bad("Your platform role can't do this", 403);
   const b = (await req.json().catch(() => ({}))) as Partial<NewRestaurant>;
   const input: Partial<NewRestaurant> = {
     name: String(b.name ?? "").slice(0, 80),

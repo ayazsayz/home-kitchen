@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { currentPlatformAdmin } from "@/lib/platform";
+import { currentPlatformAdmin, platformCan } from "@/lib/platform";
 import { issueNext, listInvoices, manualInvoice } from "@/lib/billing";
 
 export const dynamic = "force-dynamic";
@@ -12,8 +12,8 @@ export async function GET(req: Request) {
 
 /** { restaurant_id, next: true } = the next period's invoice now; or a one-off { restaurant_id, description, amount, currency, due_at }. */
 export async function POST(req: Request) {
-  const admin = await currentPlatformAdmin();
-  if (!admin) return bad("Platform admins only", 403);
+  const admin = await platformCan("billing");
+  if (!admin) return bad("Your platform role can't do this", 403);
   const b = await req.json().catch(() => ({}));
   const rid = String(b.restaurant_id ?? "");
   if (!rid) return bad("Choose a restaurant");

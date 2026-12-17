@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
-import { currentPlatformAdmin } from "@/lib/platform";
+import { platformCan } from "@/lib/platform";
 import { runBilling } from "@/lib/billing";
 
 /** "Run billing now" in the portal (the same job runs daily from cron). */
 export async function POST() {
-  if (!(await currentPlatformAdmin())) return NextResponse.json({ error: "Platform admins only" }, { status: 403 });
+  if (!(await platformCan("billing"))) return NextResponse.json({ error: "Your platform role can't do this" }, { status: 403 });
   return NextResponse.json({ ok: true, ...(await runBilling()) });
 }

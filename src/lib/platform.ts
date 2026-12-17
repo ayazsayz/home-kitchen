@@ -1,17 +1,39 @@
 import "server-only";
 import { supabaseAdmin, supabaseServer } from "./supabase-server";
 import { isFeature, type Plan, type Usage } from "./plans";
+import { isPlatformRole, roleCan, type PlatformPerm, type PlatformRole } from "./platform-roles";
 
 /** Platform portal (you, running the whole system) — not tied to any one restaurant. */
 
-export type PlatformAdmin = { userId: string; email: string };
+export type PlatformAdmin = { userId: string; email: string; name: string; role: PlatformRole };
 
-/** The signed-in user if they're in platform_admins, else null. */
+/** First super admins without SQL: PLATFORM_SUPER_ADMINS=you@example.com,partner@example.com (must not be restaurant staff). */
+async function bootstrap(userId: string, email: string) {
+  const list = (process.env.PLATFORM_SUPER_ADMINS || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+  if (!email || !list.includes(email.toLowerCase())) return null;
+  const { data, error } = await supabaseAdmin().from("platform_admins").insert({ user_id: userId, email, role: "super_admin", invited_by: "PLATFORM_SUPER_ADMINS" }).select("role, name, active, last_seen_at").single();
+  return error ? null : data; // refused when this login is a restaurant's staff member (migration 028)
+}
+
+/** The signed-in user if they're an active member of the platform team, else null. */
 export async function currentPlatformAdmin(): Promise<PlatformAdmin | null> {
   const { data } = await (await supabaseServer()).auth.getUser();
   if (!data.user) return null;
-  const { data: row } = await supabaseAdmin().from("platform_admins").select("user_id").eq("user_id", data.user.id).maybeSingle();
-  return row ? { userId: data.user.id, email: data.user.email ?? "" } : null;
+  const db = supabaseAdmin();
+  let { data: row } = await db.from("platform_admins").select("role, name, active, last_seen_at").eq("user_id", data.user.id).maybeSingle();
+  if (!row) row = await bootstrap(data.user.id, data.user.email ?? "");
+  if (!row || !row.active || !isPlatformRole(row.role)) return null;
+  // last seen, at most every 5 minutes
+  if (!row.last_seen_at || Date.now() - Date.parse(row.last_seen_at) > 300000) {
+    await db.from("platform_admins").update({ last_seen_at: new Date().toISOString() }).eq("user_id", data.user.id);
+  }
+  return { userId: data.user.id, email: data.user.email ?? "", name: row.name || "", role: row.role };
+}
+
+/** The signed-in team member if their role may do this, else null (APIs answer 403). */
+export async function platformCan(perm: PlatformPerm): Promise<PlatformAdmin | null> {
+  const a = await currentPlatformAdmin();
+  return a && roleCan(a.role, perm) ? a : null;
 }
 
 export const STATUSES = ["trial", "active", "overdue", "suspended", "cancelled"] as const;

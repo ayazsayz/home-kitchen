@@ -8,6 +8,9 @@ import AuditLog from "./AuditLog";
 import UsageDashboard from "./UsageDashboard";
 import AnnouncementsEditor from "./AnnouncementsEditor";
 import BillingTab from "./BillingTab";
+import TeamTab from "./TeamTab";
+import type { TeamMember } from "@/lib/platform-team";
+import { PLATFORM_ROLES, type PlatformPerm, type PlatformRole } from "@/lib/platform-roles";
 import type { InvoiceRow } from "@/lib/billing";
 import type { PlatformUsage } from "@/lib/platform";
 import type { AnnouncementRow } from "@/lib/announcements";
@@ -42,12 +45,14 @@ function Use({ used, max }: { used: number; max: number | null }) {
   return <span className={pct >= 1 ? "font-semibold text-red-700" : pct >= 0.8 ? "text-amber-700" : ""}>{used}{max != null && <span className="text-muted"> / {max}</span>}</span>;
 }
 
-type Tab = "restaurants" | "usage" | "billing" | "announcements" | "plans" | "audit";
-const TABS: [Tab, string][] = [["restaurants", "Restaurants"], ["usage", "Usage"], ["billing", "Billing"], ["announcements", "Announcements"], ["plans", "Plans"], ["audit", "Audit log"]];
+type Tab = "restaurants" | "usage" | "billing" | "announcements" | "plans" | "audit" | "team";
+const ALL_TABS: [Tab, string][] = [["restaurants", "Restaurants"], ["usage", "Usage"], ["billing", "Billing"], ["announcements", "Announcements"], ["plans", "Plans"], ["audit", "Audit log"]];
 type Support = { restaurantId: string; until: string } | null;
-export default function PlatformHome({ email, rows: initial, domain, countries, plans: initialPlans, audit, support, expired = false, usage, announcements, invoices, billingCard = false }: {
+export default function PlatformHome({ email, rows: initial, domain, countries, plans: initialPlans, audit, support, expired = false, usage, announcements, invoices, billingCard = false, role, can, team, meId }: {
   email: string; rows: RestaurantRow[]; domain: string; countries: { code: string; label: string }[]; plans: Plan[]; audit: AuditRow[]; support: Support; expired?: boolean; usage: PlatformUsage; announcements: AnnouncementRow[]; invoices: InvoiceRow[]; billingCard?: boolean;
+  role: PlatformRole; can: Record<PlatformPerm, boolean>; team: TeamMember[]; meId: string;
 }) {
+  const TABS = can.team ? [...ALL_TABS, ["team", "Team"] as [Tab, string]] : ALL_TABS;
   const [rows, setRows] = useState(initial);
   const [plans, setPlans] = useState(initialPlans);
   const [tab, setTab] = useState<Tab>("restaurants");
@@ -111,10 +116,10 @@ export default function PlatformHome({ email, rows: initial, domain, countries, 
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Platform</h1>
-          <p className="text-sm text-muted">Every restaurant on the system · signed in as {email}</p>
+          <p className="text-sm text-muted">Every restaurant on the system · signed in as {email} · <span data-testid="my-role">{PLATFORM_ROLES.find((r) => r.role === role)?.label}</span></p>
         </div>
         <div className="flex gap-2">
-          <button className="btn" onClick={() => { setTab("restaurants"); setForm({ ...EMPTY, ownerPassword: password(), planId: offered[0]?.id ?? "" }); setSlugTouched(false); setCreated(null); setErr(""); }}>+ New restaurant</button>
+          {can.restaurants && <button className="btn" onClick={() => { setTab("restaurants"); setForm({ ...EMPTY, ownerPassword: password(), planId: offered[0]?.id ?? "" }); setSlugTouched(false); setCreated(null); setErr(""); }}>+ New restaurant</button>}
           <button className="btn-ghost" onClick={async () => { await supabaseBrowser().auth.signOut(); window.location.href = "/platform/login"; }}>Sign out</button>
         </div>
       </header>
@@ -151,7 +156,7 @@ export default function PlatformHome({ email, rows: initial, domain, countries, 
           </div>
         </form>
       )}
-      {tab === "billing" ? <BillingTab initial={invoices} card={billingCard} restaurants={rows.map((r) => ({ id: r.id, name: r.name, currency: r.currency }))} /> : tab === "usage" ? <UsageDashboard u={usage} rows={rows} plans={plans} /> : tab === "announcements" ? <AnnouncementsEditor initial={announcements} plans={plans} restaurants={rows.map((r) => ({ id: r.id, name: r.name }))} /> : tab === "audit" ? <AuditLog initial={audit} restaurants={rows.map((r) => ({ id: r.id, name: r.name }))} plans={plans} /> : tab === "plans" ? <PlansEditor plans={plans} onChange={(p) => { setPlans(p); refresh(); }} /> : <>
+      {tab === "team" && can.team ? <TeamTab initial={team} meId={meId} /> : tab === "billing" ? <BillingTab initial={invoices} card={billingCard} canEdit={can.billing} restaurants={rows.map((r) => ({ id: r.id, name: r.name, currency: r.currency }))} /> : tab === "usage" ? <UsageDashboard u={usage} rows={rows} plans={plans} /> : tab === "announcements" ? <AnnouncementsEditor canEdit={can.announcements} initial={announcements} plans={plans} restaurants={rows.map((r) => ({ id: r.id, name: r.name }))} /> : tab === "audit" ? <AuditLog initial={audit} restaurants={rows.map((r) => ({ id: r.id, name: r.name }))} plans={plans} /> : tab === "plans" ? <PlansEditor canEdit={can.plans} plans={plans} onChange={(p) => { setPlans(p); refresh(); }} /> : <>
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[["Restaurants", rows.length], ["Live", live.length], ["On trial", rows.filter((r) => r.status === "trial").length], ["Orders (30 days)", rows.reduce((n, r) => n + r.orders30, 0)]].map(([k, v]) => (
           <div key={k as string} className="card p-4">
@@ -254,24 +259,24 @@ Password: ${created.ownerPassword}`}</pre>
                   <div className="text-xs text-muted">{r.slug} · {r.url}</div>
                 </td>
                 <td className="p-3">
-                  <select aria-label={`Status of ${r.name}`} className={`rounded-full px-2 py-1 text-xs font-semibold ${TONE[r.status]}`} value={r.status}
+                  <select aria-label={`Status of ${r.name}`} disabled={!can.restaurants} className={`rounded-full px-2 py-1 text-xs font-semibold ${TONE[r.status]}`} value={r.status}
                     onChange={(e) => { if (e.target.value !== "suspended" || confirm(`Suspend ${r.name}? Their customers can't order until you set them back to active.`)) setStatus(r.id, e.target.value); }}>
                     {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                   </select>
                 </td>
                 <td className="p-3">
-                  <select aria-label={`Plan of ${r.name}`} className="input !min-h-0 !py-1 text-xs" value={r.plan_id ?? ""}
+                  <select aria-label={`Plan of ${r.name}`} disabled={!can.restaurants} className="input !min-h-0 !py-1 text-xs" value={r.plan_id ?? ""}
                     onChange={(e) => patch(r.id, { plan_id: e.target.value })}>
                     {!r.plan_id && <option value="">— (everything)</option>}
                     {plans.map((p) => <option key={p.id} value={p.id}>{p.name}{p.active ? "" : " (old)"}</option>)}
                   </select>
                   <label className="mt-1 flex items-center gap-1 text-xs text-muted" title="Empty = not billed">Paid until
-                    <input type="date" aria-label={`Paid until of ${r.name}`} className="rounded border border-line px-1" value={day(r.paid_until)}
+                    <input type="date" aria-label={`Paid until of ${r.name}`} disabled={!can.restaurants} className="rounded border border-line px-1" value={day(r.paid_until)}
                       onChange={(e) => patch(r.id, { paid_until: e.target.value || null })} />
                   </label>
                   {r.status === "trial" && (
                     <label className="mt-1 flex items-center gap-1 text-xs text-muted">Trial ends
-                      <input type="date" aria-label={`Trial end of ${r.name}`} className="rounded border border-line px-1" value={day(r.trial_ends_at)}
+                      <input type="date" aria-label={`Trial end of ${r.name}`} disabled={!can.restaurants} className="rounded border border-line px-1" value={day(r.trial_ends_at)}
                         onChange={(e) => patch(r.id, { trial_ends_at: e.target.value || null })} />
                     </label>
                   )}
@@ -283,8 +288,8 @@ Password: ${created.ownerPassword}`}</pre>
                 <td className="p-3 text-right">{r.currency} {fmt(r.sales30)}</td>
                 <td className="p-3">{ago(r.lastOrder)}</td>
                 <td className="p-3 text-right">
-                  <button className="whitespace-nowrap text-brand underline" aria-label={`Log in to ${r.name}`}
-                    onClick={() => { setHelpFor(r); setReason(""); setHelpErr(""); window.scrollTo({ top: 0 }); }}>Log in</button>
+                  {can.support && <button className="whitespace-nowrap text-brand underline" aria-label={`Log in to ${r.name}`}
+                    onClick={() => { setHelpFor(r); setReason(""); setHelpErr(""); window.scrollTo({ top: 0 }); }}>Log in</button>}
                 </td>
               </tr>
             ))}

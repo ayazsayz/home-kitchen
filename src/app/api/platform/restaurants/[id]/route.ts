@@ -1,14 +1,14 @@
 import { audit } from "@/lib/support";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
-import { currentPlatformAdmin, STATUSES, type Status } from "@/lib/platform";
+import { platformCan, STATUSES, type Status } from "@/lib/platform";
 
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
 /** Change a restaurant's status (trial / active / overdue / suspended / cancelled), name, plan, trial end or billing cycle. */
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const admin = await currentPlatformAdmin();
-  if (!admin) return bad("Platform admins only", 403);
+  const admin = await platformCan("restaurants");
+  if (!admin) return bad("Your platform role can't do this", 403);
   const { id } = await params;
   const b = await req.json().catch(() => ({}));
   const patch: Record<string, unknown> = {};

@@ -37,7 +37,7 @@ const cleanup = () => sql(`delete from staff where support_until is not null; de
 (async () => {
   cleanup();
   sql(`insert into auth.users (id, email, encrypted_password) values ('${ADMIN}', 'roles@platform.test', 'secret123')`);
-  sql(`insert into platform_admins (user_id) values ('${ADMIN}') on conflict do nothing`);
+  sql(`insert into platform_admins (user_id, role) values ('${ADMIN}', 'super_admin') on conflict do nothing`);
   start(P, "platform");
   start(R, "restaurants");
   check(await ready(P) && await ready(R), "platform-only and restaurants-only copies started");

@@ -23,7 +23,7 @@ const state = (a: AnnouncementRow) => {
 };
 
 /** Portal → Announcements: messages shown on restaurants' staff screens. */
-export default function AnnouncementsEditor({ initial, plans, restaurants }: { initial: AnnouncementRow[]; plans: Plan[]; restaurants: { id: string; name: string }[] }) {
+export default function AnnouncementsEditor({ initial, plans, restaurants, canEdit = true }: { initial: AnnouncementRow[]; plans: Plan[]; restaurants: { id: string; name: string }[]; canEdit?: boolean }) {
   const [list, setList] = useState(initial);
   const [e, setE] = useState<Draft | null>(null);
   const [err, setErr] = useState("");
@@ -60,7 +60,7 @@ export default function AnnouncementsEditor({ initial, plans, restaurants }: { i
     <section className="space-y-4" data-testid="announcements-editor">
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted">Shown at the top of the restaurant&apos;s staff screens until it ends or they dismiss it.</p>
-        <button className="btn" onClick={() => { setE(NEW()); setErr(""); }}>+ New announcement</button>
+        {canEdit && <button className="btn" onClick={() => { setE(NEW()); setErr(""); }}>+ New announcement</button>}
       </div>
       {e && (
         <form onSubmit={save} className="card grid gap-3 p-4 sm:grid-cols-2" data-testid="announcement-form">
@@ -112,9 +112,11 @@ export default function AnnouncementsEditor({ initial, plans, restaurants }: { i
                 <td className="p-3">{state(a)}</td>
                 <td className="p-3 text-right">{a.reads}</td>
                 <td className="whitespace-nowrap p-3 text-right">
-                  <button className="text-brand underline" onClick={() => { setE({ ...a, starts_at: local(a.starts_at), ends_at: local(a.ends_at) }); setErr(""); }}>Edit</button>
-                  {state(a) !== "Ended" && <button className="ms-3 text-muted underline" onClick={() => act(a, "end")}>End now</button>}
-                  <button className="ms-3 text-muted underline" onClick={() => act(a, "delete")}>Delete</button>
+                  {canEdit && <>
+                    <button className="text-brand underline" onClick={() => { setE({ ...a, starts_at: local(a.starts_at), ends_at: local(a.ends_at) }); setErr(""); }}>Edit</button>
+                    {state(a) !== "Ended" && <button className="ms-3 text-muted underline" onClick={() => act(a, "end")}>End now</button>}
+                    <button className="ms-3 text-muted underline" onClick={() => act(a, "delete")}>Delete</button>
+                  </>}
                 </td>
               </tr>
             ))}

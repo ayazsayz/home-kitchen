@@ -13,6 +13,8 @@ const ACTION: Record<string, string> = {
   plan_create: "Created plan",
   plan_update: "Changed plan",
   plan_delete: "Deleted plan",
+  team_invite: "👤 Added to the team",
+  team_update: "Changed team member",
   invoice_issue: "🧾 Invoice issued",
   invoice_paid: "✅ Invoice paid",
   invoice_void: "Invoice voided",
@@ -53,6 +55,8 @@ export default function AuditLog({ initial, restaurants, plans }: { initial: Aud
         return `${k === "plan_id" ? "plan" : k.replace("_", " ")}: ${show(c.from)} → ${show(c.to)}`;
       }).join(" · ");
     }
+    if (r.action === "team_invite") return `${d.email} as ${d.role}${d.new_login ? " (new login)" : ""}`;
+    if (r.action === "team_update") return [d.email, ...Object.entries(d).filter(([k]) => k !== "email").map(([k, v]) => (typeof v === "object" && v ? `${k}: ${(v as { from: unknown }).from} → ${(v as { to: unknown }).to}` : `${k} ${v}`))].join(" · ");
     if (r.action === "restaurant_create") return `${d.slug} · ${d.status} · owner ${d.owner}`;
     if (r.action.startsWith("plan_")) return String(d.plan ?? "");
     if (r.action.startsWith("announcement_")) return String(d.title ?? "");

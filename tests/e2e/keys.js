@@ -12,6 +12,7 @@ CRON_SECRET=testsecret
 PLATFORM_DOMAIN=${process.env.PLATFORM_DOMAIN || "test.local"}
 TENANT_CACHE_SECONDS=1
 PLATFORM_HOST=admin.test.local
+PLATFORM_SUPER_ADMINS=boss@platform.test
 BILLING_PAYMENT_PROVIDER=stripe
 BILLING_STRIPE_SECRET_KEY=sk_test_standin
 BILLING_STRIPE_API_BASE=http://127.0.0.1:${gw}/stripe/v1`);

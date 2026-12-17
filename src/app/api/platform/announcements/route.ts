@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
-import { currentPlatformAdmin } from "@/lib/platform";
+import { currentPlatformAdmin, platformCan } from "@/lib/platform";
 import { cleanAnnouncement, listAnnouncements } from "@/lib/announcements";
 import { audit } from "@/lib/support";
 
@@ -14,8 +14,8 @@ export async function GET() {
 
 /** New announcement for restaurants' staff screens. */
 export async function POST(req: Request) {
-  const admin = await currentPlatformAdmin();
-  if (!admin) return bad("Platform admins only", 403);
+  const admin = await platformCan("announcements");
+  if (!admin) return bad("Your platform role can't do this", 403);
   const a = cleanAnnouncement(await req.json().catch(() => ({})));
   if (typeof a === "string") return bad(a);
   const { data, error } = await supabaseAdmin().from("announcements").insert({ ...a, created_by: admin.email }).select("id").single();

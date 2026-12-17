@@ -11,7 +11,7 @@ type Filter = "open" | "overdue" | "paid" | "void" | "all";
 const json = { "content-type": "application/json" };
 
 /** Portal → Billing: invoices, payments to check, record payments, one-off invoices, run the billing job. */
-export default function BillingTab({ initial, restaurants, card = false }: { initial: InvoiceRow[]; restaurants: { id: string; name: string; currency: string }[]; card?: boolean }) {
+export default function BillingTab({ initial, restaurants, card = false, canEdit = true }: { initial: InvoiceRow[]; restaurants: { id: string; name: string; currency: string }[]; card?: boolean; canEdit?: boolean }) {
   const [list, setList] = useState(initial);
   const [filter, setFilter] = useState<Filter>("open");
   const [pay, setPay] = useState<{ id: string; amount: string; method: string; reference: string } | null>(null);
@@ -41,11 +41,13 @@ export default function BillingTab({ initial, restaurants, card = false }: { ini
   return (
     <section className="space-y-4" data-testid="billing-tab">
       <div className="flex flex-wrap items-center gap-2">
+        {canEdit && <>
         <button className="btn" onClick={async () => {
           const x = await call("/api/platform/billing/run", "POST");
           if (x) setMsg(`Billing run: ${x.issued.length} invoice(s) issued, ${x.overdue.length} marked overdue, ${x.suspended.length} paused.`);
         }}>Run billing now</button>
         <button className="btn-ghost" onClick={() => setNw({ restaurant_id: restaurants[0]?.id ?? "", description: "", amount: "", currency: restaurants[0]?.currency || "PKR", due_at: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10) })}>+ One-off invoice</button>
+        </>}
         <span className="text-xs text-muted" data-testid="card-status" title="BILLING_PAYMENT_PROVIDER">{card ? "💳 Card payments on" : "Card payments off"}</span>
         <span className="ms-auto text-sm text-muted">Unpaid: <b>{Object.entries(owed).map(([c, n]) => money(n, c)).join(" · ") || "nothing"}</b></span>
       </div>
@@ -79,8 +81,8 @@ export default function BillingTab({ initial, restaurants, card = false }: { ini
           {pending.map(({ p, i }) => (
             <div key={p.id} className="flex flex-wrap items-center gap-3 text-sm" data-testid="pending-payment">
               <span><b>{i.restaurant}</b> says they paid <b>{money(p.amount, i.currency)}</b> for {i.number} by {LABEL[p.method] ?? p.method}{p.reference && <> · ref <span className="font-mono">{p.reference}</span></>} ({p.reported_by}, {d(p.created_at)})</span>
-              <button className="text-ok underline" onClick={() => call(`/api/platform/payments/${p.id}`, "PATCH", { action: "confirm" })}>Confirm</button>
-              <button className="text-red-700 underline" onClick={() => call(`/api/platform/payments/${p.id}`, "PATCH", { action: "reject" })}>Reject</button>
+              {canEdit && <><button className="text-ok underline" onClick={() => call(`/api/platform/payments/${p.id}`, "PATCH", { action: "confirm" })}>Confirm</button>
+              <button className="text-red-700 underline" onClick={() => call(`/api/platform/payments/${p.id}`, "PATCH", { action: "reject" })}>Reject</button></>}
             </div>
           ))}
         </div>
@@ -106,7 +108,7 @@ export default function BillingTab({ initial, restaurants, card = false }: { ini
                 <td className="whitespace-nowrap p-3">{d(i.due_at)}</td>
                 <td className="p-3">{i.status === "paid" ? <span className="text-ok">Paid {d(i.paid_at)}</span> : i.status === "void" ? <span className="text-muted">Void</span> : overdue(i) ? <span className="font-semibold text-red-700">Overdue</span> : "Open"}</td>
                 <td className="whitespace-nowrap p-3 text-right">
-                  {i.status === "open" && (pay?.id === i.id ? (
+                  {canEdit && i.status === "open" && (pay?.id === i.id ? (
                     <form className="space-y-2 text-left" data-testid="record-payment" onSubmit={async (e) => {
                       e.preventDefault();
                       if (await call(`/api/platform/invoices/${i.id}/payments`, "POST", { amount: Number(pay.amount), method: pay.method, reference: pay.reference })) setPay(null);
