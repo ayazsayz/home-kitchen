@@ -1,4 +1,5 @@
 "use client";
+import { planLimitMessage } from "@/lib/plans";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase";
 import { clientRestaurantId } from "@/lib/restaurant-client";
@@ -78,7 +79,7 @@ export default function BranchesSettings({ restaurantHours }: { restaurantHours:
       const { error } = r.id ? await db.from("branches").update(payload).eq("id", r.id) : await db.from("branches").insert(payload);
       if (error) {
         setBusy(false);
-        return setMsg(error.code === "23505" ? `Two branches can't have the same short name (${payload.slug})` : error.message);
+        return setMsg(error.code === "23505" ? `Two branches can't have the same short name (${payload.slug})` : planLimitMessage(error.message) ?? error.message);
       }
     }
     setBusy(false);

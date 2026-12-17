@@ -1,3 +1,5 @@
+import { hasFeature, planLimitMessage } from "@/lib/plans";
+import { planFeatures } from "@/lib/plan-server";
 import { isLang } from "@/lib/i18n";
 import { clientHash, screenOrder } from "@/lib/safety";
 import { currentStaff } from "@/lib/require-staff";
@@ -86,6 +88,7 @@ export async function POST(req: Request) {
   const source = body.source && ["whatsapp", "phone", "walkin", "foodpanda"].includes(body.source) ? body.source : "web";
   const staff = source === "web" ? null : await currentStaff();
   if (source !== "web" && (!staff || !["owner", "manager", "cook"].includes(staff.role))) return bad("Please sign in as staff", 401);
+  if (fp && !hasFeature(await planFeatures(), "foodpanda")) return bad("foodpanda orders aren't in this restaurant's plan", 403);
   if (source === "web" && !features().customerSite) return bad("Online ordering is switched off in this install", 403);
 
   const db = await requestDb();
@@ -316,6 +319,8 @@ export async function POST(req: Request) {
     if (dup) return NextResponse.json({ id: dup.id, order_no: dup.order_no, duplicate: true });
   }
   if (oErr || !order) {
+    const limit = planLimitMessage(oErr?.message);
+    if (limit) return NextResponse.json({ error: staff ? limit : "Sorry, we can't take online orders right now. Please call us.", code: "plan_limit" }, { status: 403 });
     console.error(oErr);
     return bad("Could not place order", 500);
   }

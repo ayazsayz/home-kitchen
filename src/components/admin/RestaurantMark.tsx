@@ -1,9 +1,10 @@
 "use client";
-import { setClientBranch, setClientRestaurant } from "@/lib/restaurant-client";
+import { setClientBranch, setClientFeatures, setClientRestaurant } from "@/lib/restaurant-client";
 
 /** Tells the browser-side staff screens which restaurant they're working in. Renders nothing. */
-export default function RestaurantMark({ rid, branch }: { rid: string; branch: string | null }) {
+export default function RestaurantMark({ rid, branch, features = null }: { rid: string; branch: string | null; features?: string[] | null }) {
   setClientRestaurant(rid);
   setClientBranch(branch);
+  setClientFeatures(features);
   return null;
 }

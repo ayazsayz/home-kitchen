@@ -1,4 +1,5 @@
 "use client";
+import { clientHas } from "@/lib/restaurant-client";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase";
@@ -182,6 +183,10 @@ export default function NewOrder({ settings, categories, items: menuItems, zones
 
   /** No internet: keep the order on this device; it uploads automatically when the connection is back. */
   function saveOffline(ref: string, body: Record<string, unknown>) {
+    if (!clientHas("offline")) {
+      setBusy(false);
+      return setErr("No internet connection. Saving orders offline isn't in your plan — try again when you're back online.");
+    }
     const placedAt = new Date().toISOString();
     const tempNo = nextTempNo();
     const dp = cur.decimals ?? 2;
@@ -398,7 +403,7 @@ export default function NewOrder({ settings, categories, items: menuItems, zones
               </div>
             )}
             <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Order came in by">
-              {SOURCES.map(([k, icon, label]) => (
+              {SOURCES.filter(([k]) => k !== "foodpanda" || clientHas("foodpanda")).map(([k, icon, label]) => (
                 <button key={k} type="button" role="radio" aria-checked={source === k}
                   onClick={() => { setSource(k); setType(k === "walkin" || k === "foodpanda" ? "pickup" : "delivery"); }}
                   className={`flex min-h-12 flex-col items-center justify-center rounded-lg border px-0.5 text-xs font-semibold leading-tight ${source === k ? (k === "foodpanda" ? "border-pink-600 bg-pink-50 text-pink-800" : "border-brand bg-brand/10 text-brand-dark") : "border-line bg-paper"}`}>

@@ -140,6 +140,47 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
 
 `loadOrders()` and `loadExpenses()` in `src/lib/sales.ts` take an optional branch id.
 
+## Plans and limits (Phase 3, migration 023)
+
+### Data
+- `plans`: code, name, monthly and yearly price, currency, limits, `features`, sort, `active` (offered to new restaurants).
+- Limits: `max_branches`, `max_staff` (active logins), `max_orders_month` (calendar month, restaurant time zone), `max_menu_items`. Empty = unlimited.
+- `restaurants` gets `plan_id`, `trial_ends_at` and `billing_cycle` (monthly / yearly).
+- Starter plans: Basic, Pro, Business. Restaurants that existed before 023 are put on Business, so nothing changes for them.
+- No plan on a restaurant = everything included.
+
+### Features (which screens a plan includes)
+- Listed in `src/lib/plans.ts` (`FEATURES`): customers, reviews, promos, sales, expenses, stock, foodpanda, excel, offline.
+- Always included: orders, POS, deliveries, menu, staff, settings, Plan.
+- Enforced in several places:
+  - middleware: a screen not in the plan redirects to `/admin/plan?need=<feature>`;
+  - staff menu: locked screens show 🔒 and open the Plan page;
+  - `/api/orders`: foodpanda orders are refused without `foodpanda`, and the POS hides the foodpanda button;
+  - Excel export buttons are hidden without `excel`;
+  - saving orders offline is refused without `offline`.
+- Browser screens read the features through `clientHas()` (`src/lib/restaurant-client.ts`, set by `<RestaurantMark>`).
+
+### Limits
+- Enforced by the `enforce_plan_limit()` trigger on branches, staff, menu_items and orders.
+- Going over raises `PLAN_LIMIT:<kind>:<max>`, and `planLimitMessage()` turns that into a sentence for staff.
+- Used in: Settings → Branches, Menu, the Staff API and `/api/orders`. Customers over the order limit see "can't take online orders right now".
+- `plan_usage(rid)` returns `{branches, staff, menu_items, orders_month}`. Only the restaurant's own staff, platform admins and the server can read it.
+
+### Screens
+- **Restaurant — Plan (`/admin/plan`, owner and manager):**
+  - the current plan, its price and trial days left;
+  - usage against each limit, amber at 80% and red at 100%;
+  - all offered plans side by side, and a WhatsApp link to change plan (`NEXT_PUBLIC_SUPPORT_WHATSAPP`).
+- **Limit warning:** owners and managers see a bar on every staff screen when a limit is at 80% or more.
+- **Portal → Plans tab:**
+  - create and edit plans: prices, limits and included screens;
+  - delete a plan only when no restaurant is on it (otherwise untick "Offered").
+  - API: `/api/platform/plans` and `/api/platform/plans/[id]`.
+- **Portal → Restaurants:**
+  - a plan for each restaurant, and the trial end date while on trial;
+  - staff and this month's orders against the plan's limits.
+  - New restaurant: choose the plan and the trial length (default: the first offered plan, 14 days).
+
 ## Tests
 
 - `tests/e2e/40-tenant-isolation.test.js`: database security between two restaurants.
@@ -159,6 +200,12 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
   - search showing the branch;
   - day closing per branch (and refused for "All branches");
   - expenses per branch.
+- `tests/e2e/100-plans.test.js`:
+  - Plans editor in the portal, and moving a restaurant onto a plan;
+  - locked screens redirect to the Plan page, with locks in the menu;
+  - usage and the limit warning;
+  - staff, branch and monthly order limits, and foodpanda without the feature;
+  - deleting a plan only when it's unused.
 - `tests/e2e/60-platform-onboarding.test.js`:
   - who can open the portal;
   - creating a restaurant (and the failure cases);
@@ -182,6 +229,10 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
 
 **Phase 2 is complete.**
 
+**Phase 3 — rest of the portal:**
+1. Plans and limits, page access per plan, a Plan page for restaurants, and plan management in the portal (migration 023). ✅
+2. Log in as a restaurant, with an audit log.
+3. Usage dashboard and announcements.
+
 **Later phases:**
-- **Phase 3 — rest of the portal:** plans and limits, page access per plan, log in as a restaurant (with audit log), usage dashboard, announcements.
 - **Phase 4 — billing:** subscriptions, invoices, payments, overdue handling.

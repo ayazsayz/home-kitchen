@@ -1,0 +1,21 @@
+import { NextResponse } from "next/server";
+import { supabaseAdmin } from "@/lib/supabase-server";
+import { cleanPlan, currentPlatformAdmin, listPlans } from "@/lib/platform";
+
+export const dynamic = "force-dynamic";
+const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
+
+export async function GET() {
+  if (!(await currentPlatformAdmin())) return bad("Platform admins only", 403);
+  return NextResponse.json({ plans: await listPlans() });
+}
+
+/** New plan. */
+export async function POST(req: Request) {
+  if (!(await currentPlatformAdmin())) return bad("Platform admins only", 403);
+  const p = cleanPlan(await req.json().catch(() => ({})));
+  if (typeof p === "string") return bad(p);
+  const { data, error } = await supabaseAdmin().from("plans").insert(p).select("id").single();
+  if (error) return bad(error.code === "23505" ? `A plan with code "${p.code}" already exists` : "Could not save the plan", 409);
+  return NextResponse.json({ ok: true, id: data.id });
+}

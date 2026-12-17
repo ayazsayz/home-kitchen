@@ -1,3 +1,4 @@
+import { planLimitMessage } from "@/lib/plans";
 import { NextResponse } from "next/server";
 import { requestDb } from "@/lib/tenant";
 import { currentStaff } from "@/lib/require-staff";
@@ -37,7 +38,8 @@ export async function POST(req: Request) {
   const { error: sErr } = await db.from("staff").insert({ user_id: data.user.id, name, email, role: b.role });
   if (sErr) {
     await db.auth.admin.deleteUser(data.user.id).catch(() => {});
-    return bad("Could not save staff member", 500);
+    const limit = planLimitMessage(sErr.message);
+    return limit ? bad(limit, 403) : bad("Could not save staff member", 500);
   }
   return NextResponse.json({ ok: true, user_id: data.user.id });
 }
@@ -81,7 +83,7 @@ export async function PATCH(req: Request) {
   }
   if (Object.keys(patch).length) {
     const { error } = await db.from("staff").update(patch).eq("user_id", userId);
-    if (error) return bad(error.message, 500);
+    if (error) return bad(planLimitMessage(error.message) ?? error.message, planLimitMessage(error.message) ? 403 : 500);
   }
   return NextResponse.json({ ok: true });
 }
