@@ -323,7 +323,38 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
 - In the portal, "Go back to it" makes a new link (`/api/platform/support/resume`).
 - An expired support login is sent to the portal's address.
 
-### Setting it up
+### Two apps from one code base: `APP_ROLE` (Phase 5 step 3)
+- **`APP_ROLE=all`** (default): restaurants and the portal in one deployment. With `PLATFORM_HOST` set, the portal opens only on that address.
+- **`APP_ROLE=platform`:** only the portal, on any address the project has.
+  - Other pages go to `/platform`; restaurant APIs and `/api/support/enter` return 404.
+  - It runs the billing job (`/api/cron/billing`) and invoice payment webhooks (`/api/billing/*`).
+  - Restaurants' daily summaries return 404 here.
+- **`APP_ROLE=restaurants`:** never the portal.
+  - `/platform` pages go to `PLATFORM_HOST`, and portal APIs return 404.
+  - The billing job and invoice webhooks return 404, because they belong to the platform app.
+- Both projects use the same `vercel.json`. Each one simply refuses the job that isn't its own, so each job runs once.
+- On the platform address, webhooks and jobs pass through without looking up a restaurant.
+
+**Setting up the two Vercel projects** (same GitHub repo and branch):
+
+| | Restaurants project (existing) | Platform project (new) |
+|---|---|---|
+| Domains | restaurant addresses, `*.itechouse.com`, custom domains | `admin.itechouse.com` |
+| `APP_ROLE` | `restaurants` | `platform` |
+| `PLATFORM_HOST` | `admin.itechouse.com` | `admin.itechouse.com` |
+| `PLATFORM_DOMAIN`, `DEFAULT_RESTAURANT_URL` | same | same (support logins need the restaurant addresses) |
+| Supabase keys | same | same |
+| `CRON_SECRET` | yes | yes |
+| Customer payments, WhatsApp, maps | yes | — |
+| `BILLING_*` (invoices, card, emails), `RESEND_API_KEY` | — | yes |
+
+Steps:
+1. In Vercel, **Add New → Project**, import the same repo, and choose the `uat` (or `main`) branch.
+2. Add the platform project's settings from the table, then add the domain `admin.itechouse.com` to it.
+3. Set `APP_ROLE=restaurants` and `PLATFORM_HOST` on the existing project, and redeploy both.
+4. Point the billing card provider's webhook at `https://admin.itechouse.com/api/billing/webhook`.
+
+### Setting it up (one deployment)
 1. Add a domain for the portal in Vercel (e.g. `admin.itechouse.com`) and set `PLATFORM_HOST` to it.
 2. Optional: set `DEFAULT_RESTAURANT_URL` (e.g. `https://the-burger-rack.vercel.app`) so support logins for the original restaurant open there.
 3. Platform users then sign in at `https://admin.itechouse.com/platform/login`.
@@ -382,6 +413,11 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
   - hand-off to the restaurant's own address with a one-time link; a made-up link fails;
   - ending signs out of the restaurant address;
   - the database refuses overlaps.
+- `tests/e2e/150-app-roles.test.js`: starts a platform-only copy and a restaurants-only copy of the built app (ports 3201 and 3202), then checks:
+  - what each one serves and refuses;
+  - which one runs the billing job;
+  - that each app's sign-in works;
+  - support hand-off from the platform app.
 - `tests/e2e/60-platform-onboarding.test.js`:
   - who can open the portal;
   - creating a restaurant (and the failure cases);
@@ -417,7 +453,7 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
 **Phase 5 — platform separation and team:**
 1. Database rule keeping platform users and staff apart (migration 028). ✅
 2. Portal on its own address with its own sign-in, and support hand-off (`PLATFORM_HOST`). ✅
-3. Deploy the portal as its own Vercel project (platform-only app mode).
+3. Deploy the portal as its own Vercel project (`APP_ROLE=platform` / `restaurants`). ✅
 4. Team tab: invite and deactivate platform users, with roles (super admin, admin, billing, support, viewer).
 5. Hardening: two-step sign-in, shorter sessions, optional IP allow-list.
 

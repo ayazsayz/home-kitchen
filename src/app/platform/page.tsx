@@ -7,7 +7,7 @@ import { listAnnouncements } from "@/lib/announcements";
 import { billingCardAvailable, listInvoices } from "@/lib/billing";
 import { supabaseAdmin, supabaseServer } from "@/lib/supabase-server";
 import { endIfExpired, listAudit } from "@/lib/support";
-import { platformHost } from "@/lib/platform-host";
+import { separatePortal } from "@/lib/platform-host";
 import SignOutButton from "@/components/platform/SignOutButton";
 
 export const metadata: Metadata = { title: "Platform" };
@@ -23,7 +23,7 @@ export default async function PlatformPage({ searchParams }: { searchParams: Pro
         <h1 className="text-2xl font-bold">No access</h1>
         <p className="text-muted">This page is for the people who run the platform. You&apos;re signed in as {data.user.email}.</p>
         <SignOutButton to="/platform/login" />
-        {!platformHost() && <Link href="/admin" className="btn-ghost ms-2 inline-block">Go to your restaurant</Link>}
+        {!separatePortal() && <Link href="/admin" className="btn-ghost ms-2 inline-block">Go to your restaurant</Link>}
       </div>
     );
   }

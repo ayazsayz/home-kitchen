@@ -3,7 +3,7 @@ import { createServerClient } from "@supabase/ssr";
 import { canOpen, homeFor, isRole } from "@/lib/roles";
 import { AREA_HEADER, RESTAURANT_HEADER, resolveHost } from "@/lib/tenant-resolve";
 import { featureForPath, hasFeature } from "@/lib/plans";
-import { isPlatformHost, platformHost, platformUrl } from "@/lib/platform-host";
+import { appRole, isPlatformHost, platformHost, platformUrl } from "@/lib/platform-host";
 
 /**
  * Every request: works out which restaurant it is for and passes it on in a header the server trusts.
@@ -18,15 +18,32 @@ export async function middleware(req: NextRequest) {
   const staffArea = platformArea || path.startsWith("/admin") || path.startsWith("/api/admin");
   const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
   const notFound = () => new NextResponse("Not found.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
-  if (platformHost()) {
+  const app = appRole();
+  if (platformHost() || app !== "all") {
     const onPlatform = isPlatformHost(host);
-    // the platform address: only the portal (+ provider webhooks and cron, which may be pointed at any address)
-    if (onPlatform && !platformArea && !path.startsWith("/api/billing/") && !path.startsWith("/api/cron/")) {
+    // the platform: only the portal, its payment webhooks and its billing job
+    const platformExtras = path.startsWith("/api/billing/") || path === "/api/cron/billing";
+    const allowedExtra = platformExtras || (app === "all" && path.startsWith("/api/cron/"));
+    if (onPlatform && !platformArea && !allowedExtra) {
       if (path.startsWith("/api/")) return notFound();
       return NextResponse.redirect(platformUrl(req.headers, req.url, "/platform"));
     }
-    // restaurant addresses never show the portal
-    if (!onPlatform && platformArea) return notFound();
+    if (onPlatform && allowedExtra) {
+      // webhooks and jobs aren't for one restaurant: pass through without looking one up for this address
+      const h = new Headers(req.headers);
+      h.delete(RESTAURANT_HEADER);
+      h.delete(AREA_HEADER);
+      return NextResponse.next({ request: { headers: h } });
+    }
+    if (!onPlatform) {
+      // restaurant addresses never show the portal (pages go to the portal's own address when there is one)
+      if (platformArea) {
+        if (!path.startsWith("/api/") && platformHost() && app === "restaurants") return NextResponse.redirect(platformUrl(req.headers, req.url, path + req.nextUrl.search));
+        return notFound();
+      }
+      // a restaurants-only app leaves billing to the platform app
+      if (app === "restaurants" && (path === "/api/cron/billing" || path.startsWith("/api/billing/"))) return notFound();
+    }
   }
   const pending: { name: string; value: string; options?: Parameters<NextResponse["cookies"]["set"]>[2] }[] = [];
 

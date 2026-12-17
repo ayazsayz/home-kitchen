@@ -1,7 +1,7 @@
 import "server-only";
 import { supabaseAdmin } from "./supabase-server";
 import type { PlatformAdmin } from "./platform";
-import { platformHost, requestBase } from "./platform-host";
+import { requestBase, separatePortal } from "./platform-host";
 
 /** Support logins: a platform admin works inside a restaurant as its owner for a limited time. All logged. */
 
@@ -75,12 +75,12 @@ export async function restaurantOrigin(rid: string, headers: Headers, url: strin
 }
 
 /**
- * Where to send a platform admin to work in the restaurant. Without PLATFORM_HOST it's /admin on this address
- * (same session). With it, a one-time sign-in link for the restaurant's address, because the platform session
+ * Where to send a platform admin to work in the restaurant. On a one-address install it's /admin on this address
+ * (same session). With a separate portal (PLATFORM_HOST or a platform-only app), a one-time sign-in link for the restaurant's address, because the platform session
  * belongs to the platform address only.
  */
 export async function supportEntryUrl(admin: PlatformAdmin, rid: string, headers: Headers, url: string): Promise<string> {
-  if (!platformHost()) return "/admin";
+  if (!separatePortal()) return "/admin";
   const { data, error } = await supabaseAdmin().auth.admin.generateLink({ type: "magiclink", email: admin.email });
   const token = data?.properties?.hashed_token;
   if (error || !token) throw new Error("Could not make the sign-in link");
