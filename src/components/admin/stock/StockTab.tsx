@@ -49,7 +49,7 @@ export default function StockTab({ data, reload, go }: InvProps) {
       const { data: ins, error } = await db.from("stock_items").insert({ ...row, sort: items.length }).select("id").single();
       if (error) setMsg(error.message);
       const start = Number(form.qty) || 0;
-      if (ins && start) await db.from("stock_moves").insert({ stock_item_id: ins.id, change: start, kind: "count", note: "Opening stock", created_by_name: data.me });
+      if (ins && start) await db.from("stock_moves").insert({ stock_item_id: ins.id, change: start, kind: "count", note: "Opening stock", created_by_name: data.me, branch_id: data.branch?.id ?? null });
     }
     setBusy(false);
     setForm(null);
@@ -63,7 +63,7 @@ export default function StockTab({ data, reload, go }: InvProps) {
     if (!n) return setMsg("Enter an amount");
     const change = adjust.kind === "waste" ? -Math.abs(n) : n;
     setBusy(true);
-    await db.from("stock_moves").insert({ stock_item_id: adjust.item.id, change, kind: adjust.kind, note: adjust.note.trim().slice(0, 200), created_by_name: data.me });
+    await db.from("stock_moves").insert({ stock_item_id: adjust.item.id, change, kind: adjust.kind, note: adjust.note.trim().slice(0, 200), created_by_name: data.me, branch_id: data.branch?.id ?? null });
     setBusy(false);
     setAdjust(null);
     await reload();
@@ -81,7 +81,7 @@ export default function StockTab({ data, reload, go }: InvProps) {
       .filter((r) => r.it && Number.isFinite(r.change) && r.change !== 0);
     setBusy(true);
     if (rows.length) {
-      await db.from("stock_moves").insert(rows.map((r) => ({ stock_item_id: r.it.id, change: r.change, kind: "count", note: "Stock count", created_by_name: data.me })));
+      await db.from("stock_moves").insert(rows.map((r) => ({ stock_item_id: r.it.id, change: r.change, kind: "count", note: "Stock count", created_by_name: data.me, branch_id: data.branch?.id ?? null })));
     }
     setBusy(false);
     setCounting(null);
@@ -96,6 +96,12 @@ export default function StockTab({ data, reload, go }: InvProps) {
 
   return (
     <div className="space-y-4">
+      {data.allBranches && (
+        <p className="card bg-cream p-3 text-sm" data-testid="stock-all-branches">
+          🏬 Showing totals for all branches. Choose a branch at the top of the screen to see, count or adjust its stock.
+        </p>
+      )}
+      {data.branch && <p className="text-sm text-muted" data-testid="stock-branch">🏬 Stock at <b>{data.branch.name}</b></p>}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Items" value={String(active.length)} />
         <Stat label="Low or out" value={String(low.length)} tone={low.length ? "text-red-700" : ""} />
@@ -115,7 +121,7 @@ export default function StockTab({ data, reload, go }: InvProps) {
         <input className="input w-auto min-w-0 flex-1 py-2" placeholder="🔍 Search stock" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search stock" />
         <button type="button" className={`rounded-full px-3 py-1 text-sm ${filter === "all" ? "bg-ink text-white" : "border border-line bg-paper"}`} onClick={() => setFilter("all")}>All</button>
         <button type="button" className={`rounded-full px-3 py-1 text-sm ${filter === "low" ? "bg-ink text-white" : "border border-line bg-paper"}`} onClick={() => setFilter("low")}>Low ({low.length})</button>
-        <button type="button" className="btn-ghost py-1.5 text-sm" onClick={() => setCounting(Object.fromEntries(active.map((i) => [i.id, ""])))} disabled={!active.length}>📋 Count stock</button>
+        <button type="button" className="btn-ghost py-1.5 text-sm" onClick={() => setCounting(Object.fromEntries(active.map((i) => [i.id, ""])))} disabled={!active.length || data.allBranches}>📋 Count stock</button>
         <button type="button" className="btn py-1.5 text-sm" onClick={() => { setForm({ ...EMPTY }); setEditId(null); }}>+ Add item</button>
       </div>
       {msg && <p className="rounded-lg bg-green-50 px-3 py-2 text-sm text-green-800" role="status">{msg}</p>}
@@ -180,7 +186,7 @@ export default function StockTab({ data, reload, go }: InvProps) {
                       <td className={`whitespace-nowrap px-2 py-2 text-right ${d != null && d < 2 ? "font-semibold text-red-700" : "text-muted"}`}>{d == null ? "—" : d < 1 ? "< 1 day" : `~${Math.floor(d)} days`}</td>
                       <td className="whitespace-nowrap px-2 py-2 text-right text-muted">{i.avg_cost ? `${money(i.avg_cost, cur)}/${i.unit}` : "—"}</td>
                       <td className="whitespace-nowrap px-4 py-2 text-right">
-                        <button type="button" className="me-3 text-brand" onClick={() => setAdjust({ item: i, kind: "waste", amount: "", note: "" })} aria-label={`Waste or adjust ${i.name}`}>± Adjust</button>
+                        {!data.allBranches && <button type="button" className="me-3 text-brand" onClick={() => setAdjust({ item: i, kind: "waste", amount: "", note: "" })} aria-label={`Waste or adjust ${i.name}`}>± Adjust</button>}
                         <button type="button" className="text-muted" onClick={() => { setEditId(i.id); setForm({ name: i.name, unit: i.unit, category: i.category, low_level: String(i.low_level || ""), qty: "", avg_cost: String(i.avg_cost || "") }); }}>Edit</button>
                       </td>
                     </tr>

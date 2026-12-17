@@ -8,6 +8,7 @@
 -- Run once in Supabase → SQL Editor, after 021. Safe to run twice.
 
 -- ============================================================== branches: opening
+alter table branches alter column restaurant_id set default public.current_restaurant_id(); -- owners add branches from Settings
 alter table branches add column if not exists is_open boolean not null default true;
 alter table branches add column if not exists hours jsonb;          -- null = use the restaurant's hours
 alter table branches add column if not exists map_lat double precision;

@@ -10,6 +10,7 @@ import { DEFAULT_TEMPLATES, NOTIFY_STATUSES, PLACEHOLDERS } from "@/lib/whatsapp
 import { STATUS_LABEL, type Order, type OrderStatus, type Settings } from "@/lib/types";
 import { withSettingDefaults } from "@/lib/settings";
 import HoursSettings from "./HoursSettings";
+import BranchesSettings from "./BranchesSettings";
 import ClosuresSettings from "./ClosuresSettings";
 import BusinessDaySettings from "./BusinessDaySettings";
 import BlockedNumbers from "./BlockedNumbers";
@@ -22,6 +23,7 @@ import { clientRestaurantId } from "@/lib/restaurant-client";
 const TABS = [
   { key: "general", icon: "🏠", label: "General", hint: "Name, contact details, logo and colours." },
   { key: "hours", icon: "🕒", label: "Hours", hint: "When you're open, pre-order time slots, holidays and days off." },
+  { key: "branches", icon: "🏬", label: "Branches", hint: "Your outlets: address, phone, opening switch and their own hours." },
   { key: "delivery", icon: "🛵", label: "Delivery", hint: "Delivery fee, minimum order, areas and the map pin." },
   { key: "payments", icon: "💳", label: "Payments & tax", hint: "Card payments, VAT and TRN." },
   { key: "region", icon: "🌐", label: "Region & language", hint: "Country, time zone, currency and customer languages." },
@@ -261,6 +263,7 @@ export default function SettingsForm({ paymentProvider, zones }: { paymentProvid
         </div>
       </>
     ),
+    branches: <BranchesSettings restaurantHours={s.hours ?? null} />,
     delivery: (
       <>
         <div className="card grid grid-cols-1 gap-3 p-4 sm:grid-cols-2">

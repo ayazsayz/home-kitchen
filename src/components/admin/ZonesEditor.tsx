@@ -5,7 +5,7 @@ import { normalise } from "@/lib/format";
 import type { DeliveryZone } from "@/lib/types";
 import { clientRestaurantId } from "@/lib/restaurant-client";
 
-type Row = Omit<DeliveryZone, "id"> & { id?: string; dirty?: boolean };
+type Row = Omit<DeliveryZone, "id"> & { id?: string; dirty?: boolean; branch_id?: string | null };
 
 /** Delivery areas with their own fee and (optional) minimum order. */
 export default function ZonesEditor() {
@@ -13,10 +13,14 @@ export default function ZonesEditor() {
   const [rows, setRows] = useState<Row[]>([]);
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
 
   const load = useCallback(async () => {
     const { data } = await db.from("delivery_zones").select("*").eq("restaurant_id", clientRestaurantId()).order("sort");
     setRows((data ?? []).map((z) => normalise(z) as DeliveryZone));
+    const { data: bl } = await db.from("branches").select("id, name, is_main").eq("restaurant_id", clientRestaurantId()).eq("active", true)
+      .order("is_main", { ascending: false }).order("sort");
+    setBranches(bl ?? []);
   }, [db]);
   useEffect(() => {
     load();
@@ -38,6 +42,7 @@ export default function ZonesEditor() {
         min_order: r.min_order === null || (r.min_order as unknown) === "" ? null : Number(r.min_order),
         active: r.active,
         sort: r.sort,
+        ...(branches.length > 1 ? { branch_id: r.branch_id || null } : {}),
       };
       const { error } = r.id
         ? await db.from("delivery_zones").update(payload).eq("id", r.id)
@@ -78,6 +83,7 @@ export default function ZonesEditor() {
               <th className="px-3 py-2 font-medium">Area</th>
               <th className="w-24 px-2 py-2 font-medium">Fee</th>
               <th className="w-28 px-2 py-2 font-medium">Min order</th>
+              {branches.length > 1 && <th className="w-36 px-2 py-2 font-medium">Branch</th>}
               <th className="w-14 px-2 py-2 font-medium">On</th>
               <th className="w-8" />
             </tr>
@@ -85,7 +91,7 @@ export default function ZonesEditor() {
           <tbody>
             {rows.length === 0 && (
               <tr>
-                <td colSpan={5} className="px-3 py-4 text-muted">No areas yet.</td>
+                <td colSpan={6} className="px-3 py-4 text-muted">No areas yet.</td>
               </tr>
             )}
             {rows.map((r, i) => (
@@ -101,6 +107,14 @@ export default function ZonesEditor() {
                   <input className="input py-1.5" type="number" min={0} step="any" placeholder="Default" value={r.min_order ?? ""}
                     onChange={(e) => set(i, { min_order: e.target.value === "" ? null : (e.target.value as unknown as number) })} />
                 </td>
+                {branches.length > 1 && (
+                  <td className="px-2 py-1.5">
+                    <select className="input py-1.5" value={r.branch_id ?? ""} aria-label={`Branch for ${r.name || "area"}`} onChange={(e) => set(i, { branch_id: e.target.value || null })}>
+                      <option value="">Every branch</option>
+                      {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                    </select>
+                  </td>
+                )}
                 <td className="px-2 py-1.5 text-center">
                   <input type="checkbox" className="h-4 w-4 accent-ok" checked={r.active} onChange={(e) => set(i, { active: e.target.checked })} />
                 </td>

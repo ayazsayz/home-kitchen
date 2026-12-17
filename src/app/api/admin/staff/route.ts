@@ -42,7 +42,7 @@ export async function POST(req: Request) {
   return NextResponse.json({ ok: true, user_id: data.user.id });
 }
 
-/** Change a staff member: { user_id, role?, active?, name?, password? }. Owner only. */
+/** Change a staff member: { user_id, role?, active?, name?, password?, branch_ids? }. Owner only. */
 export async function PATCH(req: Request) {
   const me = await ownerOnly();
   if (!me) return bad("Only the owner can change staff", 403);
@@ -59,6 +59,15 @@ export async function PATCH(req: Request) {
     patch.role = b.role;
   }
   if (b.active !== undefined) patch.active = Boolean(b.active);
+  if (b.branch_ids !== undefined) {
+    // null / [] = every branch; otherwise only this restaurant's branches
+    const want = Array.isArray(b.branch_ids) ? [...new Set(b.branch_ids.map(String))] : [];
+    if (want.length) {
+      const { data: own } = await db.from("branches").select("id").in("id", want);
+      if ((own ?? []).length !== want.length) return bad("Unknown branch");
+    }
+    patch.branch_ids = want.length ? want : null;
+  }
 
   // Never leave the shop without an active owner.
   const losesOwner = target.role === "owner" && target.active && (patch.role && patch.role !== "owner" || patch.active === false);

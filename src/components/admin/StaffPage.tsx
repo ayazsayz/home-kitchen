@@ -2,8 +2,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase";
 import { ROLES, type Role } from "@/lib/roles";
+import { clientRestaurantId } from "@/lib/restaurant-client";
 
-type Staff = { user_id: string; name: string; email: string; role: Role; active: boolean; created_at: string };
+type Staff = { user_id: string; name: string; email: string; role: Role; active: boolean; created_at: string; branch_ids: string[] | null };
 
 export default function StaffPage() {
   const db = useMemo(() => supabaseBrowser(), []);
@@ -12,12 +13,15 @@ export default function StaffPage() {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [me, setMe] = useState("");
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
 
   const load = useCallback(async () => {
-    const [{ data }, { data: u }] = await Promise.all([
+    const [{ data }, { data: u }, { data: bl }] = await Promise.all([
       db.from("staff").select("*").order("created_at"),
       db.auth.getUser(),
+      db.from("branches").select("id, name, is_main").eq("restaurant_id", clientRestaurantId()).eq("active", true).order("is_main", { ascending: false }).order("sort"),
     ]);
+    setBranches(bl ?? []);
     setStaff((data ?? []) as Staff[]);
     setMe(u.user?.id ?? "");
   }, [db]);
@@ -48,6 +52,7 @@ export default function StaffPage() {
   }
 
   async function change(s: Staff, patch: Partial<Staff> & { password?: string }) {
+    if (patch.branch_ids !== undefined && patch.branch_ids?.length === 0) patch = { ...patch, branch_ids: null };
     setMsg("");
     const { password: _pw, ...visible } = patch;
     void _pw;
@@ -78,6 +83,7 @@ export default function StaffPage() {
               <tr>
                 <th className="px-4 py-2 font-medium">Name</th>
                 <th className="px-2 py-2 font-medium">Role</th>
+                {branches.length > 1 && <th className="px-2 py-2 font-medium">Branches</th>}
                 <th className="px-2 py-2 font-medium">Active</th>
                 <th className="px-4 py-2" />
               </tr>
@@ -95,6 +101,25 @@ export default function StaffPage() {
                       {ROLES.map((r) => <option key={r.role} value={r.role}>{r.label}</option>)}
                     </select>
                   </td>
+                  {branches.length > 1 && (
+                    <td className="px-2 py-2">
+                      <details className="relative">
+                        <summary className="cursor-pointer whitespace-nowrap rounded-lg border border-line px-2 py-1" aria-label={`Branches for ${s.name}`}>
+                          {s.branch_ids?.length ? branches.filter((b) => s.branch_ids!.includes(b.id)).map((b) => b.name).join(", ") || "—" : "All branches"}
+                        </summary>
+                        <div className="absolute z-10 mt-1 w-48 space-y-1 rounded-xl border border-line bg-paper p-2 shadow-lg">
+                          {branches.map((b) => (
+                            <label key={b.id} className="flex items-center gap-2">
+                              <input type="checkbox" className="h-4 w-4 accent-ok" checked={!!s.branch_ids?.includes(b.id)} aria-label={`${s.name} works at ${b.name}`}
+                                onChange={(e) => change(s, { branch_ids: e.target.checked ? [...(s.branch_ids ?? []), b.id] : (s.branch_ids ?? []).filter((x) => x !== b.id) })} />
+                              {b.name}
+                            </label>
+                          ))}
+                          <p className="text-xs text-muted">None ticked = all branches.</p>
+                        </div>
+                      </details>
+                    </td>
+                  )}
                   <td className="px-2 py-2">
                     <input type="checkbox" className="h-4 w-4 accent-ok" checked={s.active} aria-label={`Active ${s.name}`}
                       onChange={(e) => change(s, { active: e.target.checked })} />

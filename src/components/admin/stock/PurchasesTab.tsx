@@ -84,7 +84,7 @@ export default function PurchasesTab({ data, reload, draft, clearDraft }: InvPro
     lines = lines.map((l) => ({ ...l }));
     const { data: p, error } = await db
       .from("purchases")
-      .insert({ supplier_id: sup?.id ?? null, supplier_name: sup?.name ?? "", status: "ordered", total: estTotal(lines), note: form.note.trim().slice(0, 300), created_by_name: data.me })
+      .insert({ supplier_id: sup?.id ?? null, supplier_name: sup?.name ?? "", status: "ordered", total: estTotal(lines), note: form.note.trim().slice(0, 300), created_by_name: data.me, branch_id: data.branch?.id ?? null }) // received into the chosen branch (else main)
       .select("*")
       .single();
     if (error || !p) {
