@@ -1,5 +1,6 @@
 import "server-only";
 import { supabaseAdmin, supabaseServer } from "./supabase-server";
+import { isFeature, type Plan, type Usage } from "./plans";
 
 /** Platform portal (you, running the whole system) — not tied to any one restaurant. */
 
@@ -42,6 +43,8 @@ export type NewRestaurant = {
   ownerName: string;
   ownerEmail: string;
   ownerPassword: string;
+  planId?: string;
+  trialDays?: number;
 };
 
 /** Checks the form; returns an error message or null. */
@@ -69,7 +72,15 @@ export async function createRestaurant(r: NewRestaurant): Promise<{ id: string }
   const { data: taken } = await db.from("restaurants").select("id").eq("slug", r.slug).maybeSingle();
   if (taken) return { error: `The web address "${r.slug}" is already used` };
 
-  const { data: rest, error: rErr } = await db.from("restaurants").insert({ slug: r.slug, name: r.name.trim(), status: r.status }).select("id").single();
+  const plan = r.planId
+    ? (await db.from("plans").select("id").eq("id", r.planId).maybeSingle()).data
+    : (await db.from("plans").select("id").eq("active", true).order("sort").limit(1).maybeSingle()).data;
+  if (r.planId && !plan) return { error: "Unknown plan" };
+  const trialDays = r.status === "trial" ? Math.max(0, Math.min(365, Math.round(r.trialDays ?? 14))) : 0;
+  const { data: rest, error: rErr } = await db.from("restaurants").insert({
+    slug: r.slug, name: r.name.trim(), status: r.status, plan_id: plan?.id ?? null,
+    trial_ends_at: trialDays ? new Date(Date.now() + trialDays * 86400000).toISOString() : null,
+  }).select("id").single();
   if (rErr || !rest) return { error: rErr?.message || "Could not create the restaurant" };
   const rid = rest.id as string;
   let userId: string | null = null;
@@ -101,6 +112,7 @@ export async function createRestaurant(r: NewRestaurant): Promise<{ id: string }
 export type RestaurantRow = {
   id: string; slug: string; name: string; status: Status; is_default: boolean; created_at: string;
   owner: string; staff: number; orders30: number; sales30: number; lastOrder: string | null; currency: string; url: string;
+  plan_id: string | null; trial_ends_at: string | null; billing_cycle: string; usage: Usage | null;
 };
 
 /** All restaurants with a few numbers for the portal list. */
@@ -108,12 +120,13 @@ export async function listRestaurants(): Promise<RestaurantRow[]> {
   const db = supabaseAdmin();
   const since = new Date(Date.now() - 30 * 86400000).toISOString();
   const [{ data: rs }, { data: staff }, { data: orders }, { data: settings }] = await Promise.all([
-    db.from("restaurants").select("id, slug, name, status, is_default, created_at").order("created_at"),
+    db.from("restaurants").select("id, slug, name, status, is_default, created_at, plan_id, trial_ends_at, billing_cycle").order("created_at"),
     db.from("staff").select("restaurant_id, role, email, active"),
     db.from("orders").select("restaurant_id, total, created_at, status").gte("created_at", since).neq("status", "rejected").limit(100000),
     db.from("settings").select("restaurant_id, currency"),
   ]);
-  return (rs ?? []).map((r) => {
+  const usage = await Promise.all((rs ?? []).map((r) => db.rpc("plan_usage", { rid: r.id }).then((x) => (x.data ?? null) as Usage | null)));
+  return (rs ?? []).map((r, i) => {
     const mine = (orders ?? []).filter((o) => o.restaurant_id === r.id);
     const team = (staff ?? []).filter((s) => s.restaurant_id === r.id && s.active);
     return {
@@ -125,6 +138,7 @@ export async function listRestaurants(): Promise<RestaurantRow[]> {
       lastOrder: mine.reduce<string | null>((m, o) => (!m || o.created_at > m ? o.created_at : m), null),
       currency: (settings ?? []).find((x) => x.restaurant_id === r.id)?.currency ?? "",
       url: restaurantUrl(r.slug, r.is_default),
+      usage: usage[i],
     } as RestaurantRow;
   });
 }
@@ -134,4 +148,32 @@ export function restaurantUrl(slug: string, isDefault: boolean) {
   const d = (process.env.PLATFORM_DOMAIN || "").split(",")[0]?.trim();
   if (d) return `https://${slug}.${d}`;
   return isDefault ? "(today's address)" : "set PLATFORM_DOMAIN to give it a web address";
+}
+
+export async function listPlans(): Promise<Plan[]> {
+  const { data } = await supabaseAdmin().from("plans").select("*").order("sort");
+  return ((data ?? []) as Plan[]).map((p) => ({ ...p, price_monthly: Number(p.price_monthly), price_yearly: Number(p.price_yearly) }));
+}
+
+const limit = (v: unknown) => (v === null || v === "" || v === undefined ? null : Math.max(0, Math.round(Number(v))));
+
+/** Checks and tidies a plan from the portal form; returns the row or an error message. */
+export function cleanPlan(b: Record<string, unknown>): Omit<Plan, "id"> | string {
+  const code = String(b.code ?? "").trim().toLowerCase();
+  if (!/^[a-z0-9-]{2,30}$/.test(code)) return "Code: 2–30 lowercase letters, numbers or dashes";
+  const name = String(b.name ?? "").trim().slice(0, 40);
+  if (!name) return "Enter the plan name";
+  const nums = [b.price_monthly, b.price_yearly, b.max_branches, b.max_staff, b.max_orders_month, b.max_menu_items];
+  if (nums.some((v) => v !== null && v !== "" && v !== undefined && !(Number(v) >= 0))) return "Prices and limits must be 0 or more (empty = unlimited)";
+  return {
+    code, name,
+    price_monthly: Number(b.price_monthly ?? 0) || 0,
+    price_yearly: Number(b.price_yearly ?? 0) || 0,
+    currency: String(b.currency ?? "PKR").trim().toUpperCase().slice(0, 3) || "PKR",
+    max_branches: limit(b.max_branches), max_staff: limit(b.max_staff),
+    max_orders_month: limit(b.max_orders_month), max_menu_items: limit(b.max_menu_items),
+    features: Array.isArray(b.features) ? [...new Set(b.features.filter(isFeature))] : [],
+    sort: Math.round(Number(b.sort ?? 0)) || 0,
+    active: b.active !== false,
+  };
 }

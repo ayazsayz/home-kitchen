@@ -2,6 +2,8 @@
 import { useState } from "react";
 import { supabaseBrowser } from "@/lib/supabase";
 import type { RestaurantRow } from "@/lib/platform";
+import type { Plan } from "@/lib/plans";
+import PlansEditor from "./PlansEditor";
 
 const STATUSES = ["trial", "active", "overdue", "suspended", "cancelled"] as const;
 const TONE: Record<string, string> = {
@@ -22,11 +24,21 @@ function password() {
   return [...b].map((x) => a[x % a.length]).join("");
 }
 
-type Form = { name: string; slug: string; country: string; status: string; phone: string; address: string; ownerName: string; ownerEmail: string; ownerPassword: string };
-const EMPTY: Form = { name: "", slug: "", country: "PK", status: "trial", phone: "", address: "", ownerName: "", ownerEmail: "", ownerPassword: "" };
+type Form = { name: string; slug: string; country: string; status: string; phone: string; address: string; ownerName: string; ownerEmail: string; ownerPassword: string; planId: string; trialDays: string };
+const EMPTY: Form = { name: "", slug: "", country: "PK", status: "trial", phone: "", address: "", ownerName: "", ownerEmail: "", ownerPassword: "", planId: "", trialDays: "14" };
+const day = (iso: string | null) => (iso ? iso.slice(0, 10) : "");
 
-export default function PlatformHome({ email, rows: initial, domain, countries }: { email: string; rows: RestaurantRow[]; domain: string; countries: { code: string; label: string }[] }) {
+/** "12 / 20" with a colour once it's near the plan's limit. */
+function Use({ used, max }: { used: number; max: number | null }) {
+  const pct = max ? used / max : 0;
+  return <span className={pct >= 1 ? "font-semibold text-red-700" : pct >= 0.8 ? "text-amber-700" : ""}>{used}{max != null && <span className="text-muted"> / {max}</span>}</span>;
+}
+
+export default function PlatformHome({ email, rows: initial, domain, countries, plans: initialPlans }: { email: string; rows: RestaurantRow[]; domain: string; countries: { code: string; label: string }[]; plans: Plan[] }) {
   const [rows, setRows] = useState(initial);
+  const [plans, setPlans] = useState(initialPlans);
+  const [tab, setTab] = useState<"restaurants" | "plans">("restaurants");
+  const offered = plans.filter((p) => p.active);
   const [form, setForm] = useState<Form | null>(null);
   const [slugTouched, setSlugTouched] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -43,7 +55,7 @@ export default function PlatformHome({ email, rows: initial, domain, countries }
     if (!form) return;
     setBusy(true);
     setErr("");
-    const r = await fetch("/api/platform/restaurants", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(form) });
+    const r = await fetch("/api/platform/restaurants", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...form, planId: form.planId || undefined, trialDays: Number(form.trialDays) || 0 }) });
     const d = await r.json().catch(() => ({}));
     setBusy(false);
     if (!r.ok) return setErr(d.error || "Could not create the restaurant");
@@ -52,10 +64,12 @@ export default function PlatformHome({ email, rows: initial, domain, countries }
     refresh();
   }
 
-  async function setStatus(id: string, status: string) {
-    const r = await fetch(`/api/platform/restaurants/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status }) });
-    if (r.ok) setRows((list) => list.map((x) => (x.id === id ? { ...x, status: status as RestaurantRow["status"] } : x)));
+  async function patch(id: string, change: Partial<RestaurantRow>) {
+    const r = await fetch(`/api/platform/restaurants/${id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(change) });
+    if (r.ok) setRows((list) => list.map((x) => (x.id === id ? { ...x, ...change } : x)));
+    else alert((await r.json().catch(() => ({}))).error || "Could not save");
   }
+  const setStatus = (id: string, status: string) => patch(id, { status: status as RestaurantRow["status"] });
 
   const live = rows.filter((r) => r.status === "active" || r.status === "trial" || r.status === "overdue");
   const f = form;
@@ -69,11 +83,19 @@ export default function PlatformHome({ email, rows: initial, domain, countries }
           <p className="text-sm text-muted">Every restaurant on the system · signed in as {email}</p>
         </div>
         <div className="flex gap-2">
-          <button className="btn" onClick={() => { setForm({ ...EMPTY, ownerPassword: password() }); setSlugTouched(false); setCreated(null); setErr(""); }}>+ New restaurant</button>
+          <button className="btn" onClick={() => { setTab("restaurants"); setForm({ ...EMPTY, ownerPassword: password(), planId: offered[0]?.id ?? "" }); setSlugTouched(false); setCreated(null); setErr(""); }}>+ New restaurant</button>
           <button className="btn-ghost" onClick={async () => { await supabaseBrowser().auth.signOut(); window.location.href = "/admin/login?next=/platform"; }}>Sign out</button>
         </div>
       </header>
 
+      <nav className="flex gap-2" aria-label="Portal sections">
+        {(["restaurants", "plans"] as const).map((t) => (
+          <button key={t} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tab === t ? "bg-brand/10 text-brand-dark" : "text-muted"}`} onClick={() => setTab(t)} data-testid={`tab-${t}`}>
+            {t === "restaurants" ? "Restaurants" : "Plans"}
+          </button>
+        ))}
+      </nav>
+      {tab === "plans" ? <PlansEditor plans={plans} onChange={(p) => { setPlans(p); refresh(); }} /> : <>
       <section className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[["Restaurants", rows.length], ["Live", live.length], ["On trial", rows.filter((r) => r.status === "trial").length], ["Orders (30 days)", rows.reduce((n, r) => n + r.orders30, 0)]].map(([k, v]) => (
           <div key={k as string} className="card p-4">
@@ -122,6 +144,15 @@ Password: ${created.ownerPassword}`}</pre>
               {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
             </select>
           </label>
+          <label className="block">
+            <span className="label">Plan</span>
+            <select id="pf-plan" className="input" value={f.planId} onChange={(e) => set("planId", e.target.value)}>
+              {offered.map((p) => <option key={p.id} value={p.id}>{p.name} — {p.currency} {fmt(p.price_monthly)}/month</option>)}
+            </select>
+          </label>
+          {f.status === "trial" ? (
+            <label className="block"><span className="label">Free trial (days)</span><input id="pf-trial" type="number" min={0} max={365} className="input" value={f.trialDays} onChange={(e) => set("trialDays", e.target.value)} /></label>
+          ) : <span className="hidden sm:block" />}
           <label className="block"><span className="label">Phone</span><input id="pf-phone" className="input" value={f.phone} onChange={(e) => set("phone", e.target.value)} /></label>
           <label className="block"><span className="label">Address</span><input id="pf-address" className="input" value={f.address} onChange={(e) => set("address", e.target.value)} /></label>
           <h3 className="pt-2 font-semibold sm:col-span-2">Owner login</h3>
@@ -149,8 +180,10 @@ Password: ${created.ownerPassword}`}</pre>
             <tr className="border-b border-line">
               <th className="p-3 font-medium">Restaurant</th>
               <th className="p-3 font-medium">Status</th>
+              <th className="p-3 font-medium">Plan</th>
               <th className="p-3 font-medium">Owner</th>
               <th className="p-3 text-right font-medium">Staff</th>
+              <th className="p-3 text-right font-medium" title="Orders this month / plan limit">This month</th>
               <th className="p-3 text-right font-medium">Orders 30d</th>
               <th className="p-3 text-right font-medium">Sales 30d</th>
               <th className="p-3 font-medium">Last order</th>
@@ -169,8 +202,22 @@ Password: ${created.ownerPassword}`}</pre>
                     {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
                   </select>
                 </td>
+                <td className="p-3">
+                  <select aria-label={`Plan of ${r.name}`} className="input !min-h-0 !py-1 text-xs" value={r.plan_id ?? ""}
+                    onChange={(e) => patch(r.id, { plan_id: e.target.value })}>
+                    {!r.plan_id && <option value="">— (everything)</option>}
+                    {plans.map((p) => <option key={p.id} value={p.id}>{p.name}{p.active ? "" : " (old)"}</option>)}
+                  </select>
+                  {r.status === "trial" && (
+                    <label className="mt-1 flex items-center gap-1 text-xs text-muted">Trial ends
+                      <input type="date" aria-label={`Trial end of ${r.name}`} className="rounded border border-line px-1" value={day(r.trial_ends_at)}
+                        onChange={(e) => patch(r.id, { trial_ends_at: e.target.value || null })} />
+                    </label>
+                  )}
+                </td>
                 <td className="p-3">{r.owner || "—"}</td>
-                <td className="p-3 text-right">{r.staff}</td>
+                <td className="p-3 text-right"><Use used={r.usage?.staff ?? r.staff} max={plans.find((p) => p.id === r.plan_id)?.max_staff ?? null} /></td>
+                <td className="p-3 text-right" data-testid="row-month"><Use used={r.usage?.orders_month ?? 0} max={plans.find((p) => p.id === r.plan_id)?.max_orders_month ?? null} /></td>
                 <td className="p-3 text-right">{fmt(r.orders30)}</td>
                 <td className="p-3 text-right">{r.currency} {fmt(r.sales30)}</td>
                 <td className="p-3">{ago(r.lastOrder)}</td>
@@ -179,6 +226,7 @@ Password: ${created.ownerPassword}`}</pre>
           </tbody>
         </table>
       </section>
+      </>}
       <p className="text-xs text-muted">Status changes reach the restaurant&apos;s web address within a minute. Suspended or cancelled restaurants can&apos;t take customer orders; their data is never deleted.</p>
     </div>
   );

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import PlatformHome from "@/components/platform/PlatformHome";
-import { COUNTRIES, currentPlatformAdmin, listRestaurants } from "@/lib/platform";
+import { COUNTRIES, currentPlatformAdmin, listPlans, listRestaurants } from "@/lib/platform";
 import { supabaseServer } from "@/lib/supabase-server";
 
 export const metadata: Metadata = { title: "Platform" };
@@ -22,5 +22,5 @@ export default async function PlatformPage() {
     );
   }
   const domain = (process.env.PLATFORM_DOMAIN || "").split(",")[0]?.trim() || "";
-  return <PlatformHome email={admin.email} rows={await listRestaurants()} domain={domain} countries={Object.entries(COUNTRIES).map(([code, c]) => ({ code, label: c.label }))} />;
+  return <PlatformHome email={admin.email} rows={await listRestaurants()} plans={await listPlans()} domain={domain} countries={Object.entries(COUNTRIES).map(([code, c]) => ({ code, label: c.label }))} />;
 }

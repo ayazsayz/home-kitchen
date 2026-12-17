@@ -23,6 +23,8 @@ export async function POST(req: Request) {
     ownerName: String(b.ownerName ?? "").slice(0, 60),
     ownerEmail: String(b.ownerEmail ?? "").trim().toLowerCase(),
     ownerPassword: String(b.ownerPassword ?? ""),
+    planId: b.planId ? String(b.planId) : undefined,
+    trialDays: b.trialDays === undefined ? 14 : Number(b.trialDays),
   };
   const problem = checkNewRestaurant(input);
   if (problem) return bad(problem);

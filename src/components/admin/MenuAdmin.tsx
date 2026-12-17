@@ -1,4 +1,5 @@
 "use client";
+import { planLimitMessage } from "@/lib/plans";
 import { IMAGE_SIZES, shrinkImage } from "@/lib/image";
 import { uid } from "@/lib/uid";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -198,7 +199,7 @@ export default function MenuAdmin() {
       : await db.from("menu_items").insert(payload).select("id").single();
     if (res.error) {
       setBusy(false);
-      return setErr(res.error.message);
+      return setErr(planLimitMessage(res.error.message) ?? res.error.message);
     }
     const dishId = res.data.id as string;
     // branch prices / sold-out: save only what differs from the menu

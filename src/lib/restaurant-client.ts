@@ -19,3 +19,12 @@ export function setClientBranch(v: string | null) {
 export function clientBranchId() {
   return branch;
 }
+
+let features: string[] | null = null;
+/** The plan's features (null = everything). */
+export function setClientFeatures(v: string[] | null) {
+  features = v;
+}
+export function clientHas(f: string) {
+  return !features || features.includes(f);
+}

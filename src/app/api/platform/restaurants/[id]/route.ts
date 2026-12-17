@@ -4,7 +4,7 @@ import { currentPlatformAdmin, STATUSES, type Status } from "@/lib/platform";
 
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
-/** Change a restaurant's status (trial / active / overdue / suspended / cancelled) or name. */
+/** Change a restaurant's status (trial / active / overdue / suspended / cancelled), name, plan, trial end or billing cycle. */
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   if (!(await currentPlatformAdmin())) return bad("Platform admins only", 403);
   const { id } = await params;
@@ -18,6 +18,20 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const name = String(b.name).trim().slice(0, 80);
     if (!name) return bad("Enter a name");
     patch.name = name;
+  }
+  if (b.plan_id !== undefined) {
+    const { data: plan } = await supabaseAdmin().from("plans").select("id").eq("id", String(b.plan_id)).maybeSingle();
+    if (!plan) return bad("Unknown plan");
+    patch.plan_id = plan.id;
+  }
+  if (b.trial_ends_at !== undefined) {
+    const d = b.trial_ends_at ? new Date(String(b.trial_ends_at)) : null;
+    if (d && isNaN(d.getTime())) return bad("Trial end: not a date");
+    patch.trial_ends_at = d ? d.toISOString() : null;
+  }
+  if (b.billing_cycle !== undefined) {
+    if (!["monthly", "yearly"].includes(b.billing_cycle)) return bad("Billing: monthly or yearly");
+    patch.billing_cycle = b.billing_cycle;
   }
   if (!Object.keys(patch).length) return bad("Nothing to change");
   const { data, error } = await supabaseAdmin().from("restaurants").update(patch).eq("id", id).select("id").maybeSingle();

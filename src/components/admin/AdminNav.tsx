@@ -3,6 +3,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { supabaseBrowser } from "@/lib/supabase";
 import { NAV, ROLES, type Role } from "@/lib/roles";
+import { featureForPath, hasFeature } from "@/lib/plans";
 
 type BranchOpt = { id: string; name: string };
 
@@ -21,7 +22,7 @@ function BranchSwitcher({ branches, branch, canSeeAll }: { branches: BranchOpt[]
   );
 }
 
-export default function AdminNav({ role, name, branches = [], branch = null, canSeeAll = false }: { role: Role; name: string; branches?: BranchOpt[]; branch?: string | null; canSeeAll?: boolean }) {
+export default function AdminNav({ role, name, branches = [], branch = null, canSeeAll = false, features = null }: { role: Role; name: string; branches?: BranchOpt[]; branch?: string | null; canSeeAll?: boolean; features?: string[] | null }) {
   const links = NAV.filter((n) => n.roles.includes(role));
   const path = usePathname();
   async function logout() {
@@ -38,17 +39,22 @@ export default function AdminNav({ role, name, branches = [], branch = null, can
       <div className="mx-auto flex max-w-6xl items-center gap-1 overflow-x-auto px-4 py-2">
         <span className="mr-3 shrink-0 font-bold text-brand">Kitchen</span>
         <BranchSwitcher branches={branches} branch={branch} canSeeAll={canSeeAll} />
-        {links.map((l) => (
-          <Link
-            key={l.href}
-            href={l.href}
-            className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium ${
-              path === l.href ? "bg-brand/10 text-brand-dark" : "text-muted hover:text-ink"
-            }`}
-          >
-            {l.label}
-          </Link>
-        ))}
+        {links.map((l) => {
+          const need = featureForPath(l.href);
+          const locked = !!need && !hasFeature(features, need); // not in the plan: opens the Plan page
+          return (
+            <Link
+              key={l.href}
+              href={locked ? `/admin/plan?need=${need}` : l.href}
+              title={locked ? "Not in your plan" : undefined}
+              className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-medium ${
+                path === l.href ? "bg-brand/10 text-brand-dark" : locked ? "text-muted/60" : "text-muted hover:text-ink"
+              }`}
+            >
+              {l.label}{locked && " 🔒"}
+            </Link>
+          );
+        })}
         <span className="flex-1" />
         <span className="hidden whitespace-nowrap px-2 text-xs text-muted 2xl:inline" title="Signed in as">
           {name} · {ROLES.find((r) => r.role === role)?.label}

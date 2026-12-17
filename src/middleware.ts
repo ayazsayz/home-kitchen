@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { canOpen, homeFor, isRole } from "@/lib/roles";
 import { AREA_HEADER, RESTAURANT_HEADER, resolveHost } from "@/lib/tenant-resolve";
+import { featureForPath, hasFeature } from "@/lib/plans";
 
 /**
  * Every request: works out which restaurant it is for and passes it on in a header the server trusts.
@@ -68,7 +69,7 @@ export async function middleware(req: NextRequest) {
 
   // Signed in: the staff row says which restaurant they work for (own row is readable under RLS).
   const { data: staff } = user
-    ? await supabase.from("staff").select("role, active, restaurant_id").eq("user_id", user.id).maybeSingle()
+    ? await supabase.from("staff").select("role, active, restaurant_id, restaurants(plans(features))").eq("user_id", user.id).maybeSingle()
     : { data: null };
   const role = staff?.active && isRole(staff.role) ? staff.role : null;
   const rid = role ? (staff!.restaurant_id as string) : null;
@@ -87,6 +88,15 @@ export async function middleware(req: NextRequest) {
   if (!role) return path === "/admin/no-access" ? respond(null) : go("/admin/no-access");
   if (isLogin || path === "/admin/no-access") return go(homeFor(role));
   if (!canOpen(role, path)) return go(homeFor(role));
+  // pages the restaurant's plan doesn't include → the Plan page
+  const plan = (staff as unknown as { restaurants?: { plans?: { features?: string[] } | null } | null }).restaurants?.plans;
+  const need = featureForPath(path);
+  if (need && plan && !hasFeature(plan.features, need)) {
+    const url = req.nextUrl.clone();
+    url.pathname = "/admin/plan";
+    url.search = `?need=${need}`;
+    return respond(null, NextResponse.redirect(url));
+  }
   return respond(rid);
 }
 

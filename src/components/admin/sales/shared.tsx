@@ -1,4 +1,5 @@
 "use client";
+import { clientHas } from "@/lib/restaurant-client";
 import { decimalsOf, money, type Currency } from "@/lib/format";
 import { CHANNELS, channelOf, isCancelled, PAY_LABEL, payOf } from "@/lib/sales";
 import { bizDate, dateTimeFull } from "@/lib/tz";
@@ -42,6 +43,7 @@ export function Bar({ label, value, share, testid }: { label: string; value: str
 }
 
 export function ExportButton({ onClick, label = "Export to Excel", disabled }: { onClick: () => void; label?: string; disabled?: boolean }) {
+  if (!clientHas("excel")) return null; // not in the plan
   return (
     <button type="button" onClick={onClick} disabled={disabled}
       className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-ok px-4 font-semibold text-white hover:opacity-90 disabled:opacity-50">
