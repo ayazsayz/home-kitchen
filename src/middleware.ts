@@ -69,7 +69,7 @@ export async function middleware(req: NextRequest) {
 
   // Signed in: the staff row says which restaurant they work for (own row is readable under RLS).
   const { data: staff } = user
-    ? await supabase.from("staff").select("role, active, restaurant_id, support_until, restaurants(plans(features))").eq("user_id", user.id).maybeSingle()
+    ? await supabase.from("staff").select("role, active, restaurant_id, support_until, restaurants(status, plans(features))").eq("user_id", user.id).maybeSingle()
     : { data: null };
   const expired = !!staff?.support_until && Date.parse(staff.support_until as string) <= Date.now(); // support login ran out
   const role = staff?.active && !expired && isRole(staff.role) ? staff.role : null;
@@ -100,6 +100,15 @@ export async function middleware(req: NextRequest) {
   }
   if (isLogin || path === "/admin/no-access") return go(homeFor(role));
   if (!canOpen(role, path)) return go(homeFor(role));
+  // paused for an unpaid invoice: staff screens are closed except the Plan page (support logins can still help)
+  const rStatus = (staff as unknown as { restaurants?: { status?: string } | null }).restaurants?.status;
+  if ((rStatus === "suspended" || rStatus === "cancelled") && !staff!.support_until && !path.startsWith("/admin/plan")) {
+    if (role !== "owner" && role !== "manager") return path === "/admin/no-access" ? respond(rid) : go("/admin/no-access");
+    const url = req.nextUrl.clone();
+    url.pathname = "/admin/plan";
+    url.search = "?paused=1";
+    return respond(rid, NextResponse.redirect(url));
+  }
   // pages the restaurant's plan doesn't include → the Plan page
   const plan = (staff as unknown as { restaurants?: { plans?: { features?: string[] } | null } | null }).restaurants?.plans;
   const need = featureForPath(path);

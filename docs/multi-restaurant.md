@@ -233,6 +233,51 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
   - `/api/platform/announcements` and `/api/platform/announcements/[id]` (portal);
   - `POST /api/admin/announcements` (staff dismiss).
 
+## Billing (Phase 4, migration 026)
+
+### Data
+- `restaurants.paid_until`: the subscription is paid up to this moment. Empty = not billed. The default restaurant (the original install) is left empty.
+- New restaurants start with `paid_until` = trial end (or now, with no trial).
+- `invoices`:
+  - numbered `INV-<year>-<0001>` (`next_invoice_number()`);
+  - status open / paid / void, with a period, amount, currency and due date;
+  - one per restaurant per period, so the job is safe to run twice.
+- `payments`:
+  - method: bank / cash / JazzCash / Easypaisa / card / other, plus a reference;
+  - status: pending (reported by the restaurant), confirmed or rejected.
+- Only the server reads or writes billing.
+
+### Daily job: `runBilling()` in `src/lib/billing.ts`
+- Called from `/api/cron/billing` (Vercel Cron 03:00 UTC, `CRON_SECRET`) or the portal's **Run billing now**.
+- **Steps:**
+  1. Issues the next period's invoice `BILLING_LEAD_DAYS` (default 7) before `paid_until`, due on `paid_until`. The amount is the plan's monthly or yearly price; free plans are marked paid straight away.
+  2. A restaurant with an open invoice past its due date becomes **overdue**. Owners and managers see a red bar.
+  3. `BILLING_GRACE_DAYS` (default 7) after the due date, it becomes **suspended** (paused). Customers can't order online, and staff screens redirect owners and managers to the Plan page; other roles get "No access". Support logins still work.
+- When confirmed payments cover an invoice:
+  - it's marked paid;
+  - `paid_until` moves to the end of its period;
+  - an overdue, suspended or trial restaurant with no other late invoices becomes **active**.
+- Each step is in the audit log, and owners get an email when Resend is set up (`RESEND_API_KEY`, `BILLING_FROM`).
+- Plan changes apply from the next invoice; there's no proration.
+
+### Screens
+- **Restaurant — Plan page → Billing:**
+  - paid until, invoices, and how to pay (`BILLING_PAY_INSTRUCTIONS`);
+  - **I've paid** (owner): amount, method and reference, saved as a pending payment;
+  - printable A4 invoice at `/admin/plan/invoice/[id]`.
+- **Portal → Billing:**
+  - Run billing now;
+  - one-off invoice, or "next plan period" now;
+  - **Payments to check** (confirm or reject);
+  - invoice list (open / overdue / paid / void), with record payment and void;
+  - printable invoice at `/platform/invoice/[id]`.
+- **Portal → Restaurants:** a "Paid until" date for each restaurant, which can be edited.
+- **Invoice heading:** `BILLING_COMPANY` and `BILLING_ADDRESS`.
+- **APIs:**
+  - `/api/platform/invoices`, `/api/platform/invoices/[id]`, `/api/platform/invoices/[id]/payments`, `/api/platform/payments/[id]`, `/api/platform/billing/run` (portal);
+  - `POST /api/admin/billing` (owner reports a payment).
+- **Not yet:** online card payment of invoices. The card provider code in `src/lib/payments` can be reused for this later.
+
 ## Tests
 
 - `tests/e2e/40-tenant-isolation.test.js`: database security between two restaurants.
@@ -268,6 +313,13 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
   - Usage tab: numbers match the database, a trial ending soon is flagged, 30-day chart;
   - announcements targeted by role and plan, scheduled, dismissed (counted in the portal), not dismissible, and ended;
   - staff can't publish announcements or read the table.
+- `tests/e2e/130-billing.test.js`:
+  - first invoice before the trial ends, and running billing twice doesn't repeat it;
+  - overdue with the red bar;
+  - "I've paid" rejected, then confirmed: paid, active again, and paid-until moved on;
+  - one-off invoice → paused → Plan page only (a support login still works) → recorded payment unpauses it;
+  - voided invoices;
+  - access rules and the cron secret.
 - `tests/e2e/60-platform-onboarding.test.js`:
   - who can open the portal;
   - creating a restaurant (and the failure cases);
@@ -296,5 +348,8 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
 2. Log in as a restaurant (support login) and an audit log of portal actions (migration 024). ✅
 3. Usage dashboard and announcements (migration 025). ✅ — Phase 3 complete.
 
+**Phase 4 — billing:**
+1. Invoices, manual and reported payments, overdue and pause, and a daily billing job (migration 026). ✅
+2. Pay invoices online by card (optional).
+
 **Later phases:**
-- **Phase 4 — billing:** subscriptions, invoices, payments, overdue handling.

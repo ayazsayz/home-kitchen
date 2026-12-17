@@ -12,7 +12,7 @@ export default function SupportBar({ until }: { until: string }) {
   }
   return (
     <div className="no-print flex flex-wrap items-center justify-center gap-3 bg-sky-700 px-4 py-2 text-sm text-white" data-testid="support-bar">
-      <span>🛟 Support login — you&apos;re working as this restaurant&apos;s owner until {time}. It&apos;s in the audit log.</span>
+      <span suppressHydrationWarning>🛟 Support login — you&apos;re working as this restaurant&apos;s owner until {time}. It&apos;s in the audit log.</span>
       <button onClick={end} disabled={busy} className="rounded-lg bg-white/20 px-3 py-1 font-semibold hover:bg-white/30">{busy ? "Ending…" : "End support login"}</button>
     </div>
   );

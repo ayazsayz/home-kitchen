@@ -91,3 +91,9 @@ body {
     radial-gradient(circle at 70% 60%, rgb(255 255 255 / 0.12) 0 2px, transparent 3px);
   background-size: 28px 28px, 36px 36px;
 }
+
+/* ---------- A4 invoice ---------- */
+@page a4 { size: A4; margin: 15mm; }
+@media print {
+  .invoice-doc { page: a4; box-shadow: none !important; border: 0 !important; }
+}

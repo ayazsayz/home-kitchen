@@ -1,6 +1,9 @@
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { restaurantPlan } from "@/lib/plan-server";
 import { FEATURES, LIMITS, hasFeature, isFeature, type Plan } from "@/lib/plans";
+import { currentStaff } from "@/lib/require-staff";
+import { isOverdue, listInvoices, pauseDate, payInstructions } from "@/lib/billing";
+import BillingPanel from "@/components/admin/BillingPanel";
 
 export const dynamic = "force-dynamic";
 
@@ -8,11 +11,15 @@ const money = (n: number, cur: string) => `${cur} ${n.toLocaleString("en-US")}`;
 const limitText = (n: number | null) => (n == null ? "Unlimited" : n.toLocaleString("en-US"));
 
 /** The restaurant's plan: what's included, how much is used, other plans and how to upgrade. */
-export default async function Page({ searchParams }: { searchParams: Promise<{ need?: string }> }) {
-  const { need } = await searchParams;
+export default async function Page({ searchParams }: { searchParams: Promise<{ need?: string; paused?: string }> }) {
+  const { need, paused } = await searchParams;
+  const me = await currentStaff();
   const rp = await restaurantPlan();
   const { data: all } = await supabaseAdmin().from("plans").select("*").eq("active", true).order("sort");
   const plans = (all ?? []) as Plan[];
+  const invoices = me ? await listInvoices(me.restaurantId, 50) : [];
+  const { data: rr } = me ? await supabaseAdmin().from("restaurants").select("paid_until").eq("id", me.restaurantId).maybeSingle() : { data: null };
+  const { data: st } = me ? await supabaseAdmin().from("settings").select("timezone").eq("restaurant_id", me.restaurantId).maybeSingle() : { data: null };
   const contact = process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP || "";
   const needLabel = isFeature(need) ? FEATURES.find((f) => f.key === need)!.label : null;
   const trialDays = rp.trialEndsAt ? Math.ceil((new Date(rp.trialEndsAt).getTime() - Date.now()) / 86400000) : null;
@@ -20,6 +27,11 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ n
   return (
     <div className="space-y-6" data-testid="plan-page">
       <h1 className="text-2xl font-bold">Your plan</h1>
+      {(paused || rp.status === "suspended") && (
+        <p className="rounded-xl bg-red-50 px-4 py-3 text-red-800" data-testid="paused">
+          ⏸ Your account is paused because a payment is overdue — customers can&apos;t order online and the staff screens are closed. Pay the invoice below and tell us, and we&apos;ll switch it back on.
+        </p>
+      )}
       {needLabel && (
         <p className="rounded-xl bg-amber-50 px-4 py-3 text-amber-900" data-testid="plan-need">
           🔒 <b>{needLabel}</b> isn&apos;t in your plan. Upgrade to use it.
@@ -61,6 +73,18 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ n
           </div>
         </div>
       )}
+
+      <BillingPanel
+        invoices={invoices.filter((i) => i.status !== "void" || i.payments.length).map((i) => ({
+          id: i.id, number: i.number, description: i.description, amount: i.amount, currency: i.currency, status: i.status, due_at: i.due_at,
+          overdue: isOverdue(i), pauseAt: pauseDate(i),
+          payments: i.payments.map((p) => ({ id: p.id, amount: p.amount, method: p.method, reference: p.reference, status: p.status, created_at: p.created_at })),
+        }))}
+        paidUntil={rr?.paid_until ?? null}
+        canReport={me?.role === "owner"}
+        payInstructions={payInstructions()}
+        tz={st?.timezone || "Asia/Karachi"}
+      />
 
       <h2 className="text-lg font-bold">Plans</h2>
       <div className="grid gap-4 md:grid-cols-3">

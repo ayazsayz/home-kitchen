@@ -31,12 +31,17 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (d && isNaN(d.getTime())) return bad("Trial end: not a date");
     patch.trial_ends_at = d ? d.toISOString() : null;
   }
+  if (b.paid_until !== undefined) {
+    const d = b.paid_until ? new Date(String(b.paid_until)) : null;
+    if (d && isNaN(d.getTime())) return bad("Paid until: not a date");
+    patch.paid_until = d ? d.toISOString() : null;
+  }
   if (b.billing_cycle !== undefined) {
     if (!["monthly", "yearly"].includes(b.billing_cycle)) return bad("Billing: monthly or yearly");
     patch.billing_cycle = b.billing_cycle;
   }
   if (!Object.keys(patch).length) return bad("Nothing to change");
-  const { data: before } = await supabaseAdmin().from("restaurants").select("name, status, plan_id, trial_ends_at, billing_cycle").eq("id", id).maybeSingle();
+  const { data: before } = await supabaseAdmin().from("restaurants").select("name, status, plan_id, trial_ends_at, billing_cycle, paid_until").eq("id", id).maybeSingle();
   if (!before) return bad("Restaurant not found", 404);
   const { data, error } = await supabaseAdmin().from("restaurants").update(patch).eq("id", id).select("id").maybeSingle();
   if (error || !data) return bad("Restaurant not found", 404);

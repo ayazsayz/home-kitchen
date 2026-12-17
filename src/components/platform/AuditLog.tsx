@@ -13,6 +13,13 @@ const ACTION: Record<string, string> = {
   plan_create: "Created plan",
   plan_update: "Changed plan",
   plan_delete: "Deleted plan",
+  invoice_issue: "🧾 Invoice issued",
+  invoice_paid: "✅ Invoice paid",
+  invoice_void: "Invoice voided",
+  payment_record: "Payment recorded",
+  payment_report: "Restaurant reported a payment",
+  payment_confirm: "Payment confirmed",
+  payment_reject: "Payment rejected",
   announcement_create: "📢 Published announcement",
   announcement_update: "Changed announcement",
   announcement_end: "Ended announcement",
@@ -39,13 +46,15 @@ export default function AuditLog({ initial, restaurants, plans }: { initial: Aud
     if (r.action === "restaurant_update") {
       return Object.entries(d).map(([k, v]) => {
         const c = v as { from: unknown; to: unknown };
-        const show = (x: unknown) => (k === "plan_id" ? planName(x) : k === "trial_ends_at" ? (x ? String(x).slice(0, 10) : "—") : String(x ?? "—"));
+        const show = (x: unknown) => (k === "plan_id" ? planName(x) : k === "trial_ends_at" || k === "paid_until" ? (x ? String(x).slice(0, 10) : "—") : String(x ?? "—"));
+        if (k === "why") return String(v);
         return `${k === "plan_id" ? "plan" : k.replace("_", " ")}: ${show(c.from)} → ${show(c.to)}`;
       }).join(" · ");
     }
     if (r.action === "restaurant_create") return `${d.slug} · ${d.status} · owner ${d.owner}`;
     if (r.action.startsWith("plan_")) return String(d.plan ?? "");
     if (r.action.startsWith("announcement_")) return String(d.title ?? "");
+    if (r.action.startsWith("invoice_") || r.action.startsWith("payment_")) return [d.number, d.amount != null ? `${d.currency ?? ""} ${d.amount}`.trim() : "", d.method, d.reference].filter(Boolean).join(" · ");
     return "";
   }
 

@@ -6,6 +6,7 @@ import { currentStaff } from "@/lib/require-staff";
 import { NextResponse } from "next/server";
 import { features } from "@/lib/mode";
 import { requestDb } from "@/lib/tenant";
+import { supabaseAdmin } from "@/lib/supabase-server";
 import { atBranch, branchOverrides, branches as listBranches, customerBranch, settingsAtBranch, staffBranch } from "@/lib/branch";
 import { currencyOf, money, roundMoney } from "@/lib/format";
 import { normalisePhone, validPhone } from "@/lib/region";
@@ -89,6 +90,11 @@ export async function POST(req: Request) {
   const staff = source === "web" ? null : await currentStaff();
   if (source !== "web" && (!staff || !["owner", "manager", "cook"].includes(staff.role))) return bad("Please sign in as staff", 401);
   if (fp && !hasFeature(await planFeatures(), "foodpanda")) return bad("foodpanda orders aren't in this restaurant's plan", 403);
+  if (source === "web") {
+    // paused (unpaid invoice) or closed restaurants take no online orders
+    const { data: rs } = await supabaseAdmin().from("restaurants").select("status").eq("id", (await requestDb()).rid).maybeSingle();
+    if (rs && (rs.status === "suspended" || rs.status === "cancelled")) return bad("This restaurant isn't taking orders online right now.", 403);
+  }
   if (source === "web" && !features().customerSite) return bad("Online ordering is switched off in this install", 403);
 
   const db = await requestDb();

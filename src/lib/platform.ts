@@ -80,6 +80,8 @@ export async function createRestaurant(r: NewRestaurant): Promise<{ id: string }
   const { data: rest, error: rErr } = await db.from("restaurants").insert({
     slug: r.slug, name: r.name.trim(), status: r.status, plan_id: plan?.id ?? null,
     trial_ends_at: trialDays ? new Date(Date.now() + trialDays * 86400000).toISOString() : null,
+    // billing starts when the trial ends (or straight away)
+    paid_until: new Date(Date.now() + trialDays * 86400000).toISOString(),
   }).select("id").single();
   if (rErr || !rest) return { error: rErr?.message || "Could not create the restaurant" };
   const rid = rest.id as string;
@@ -112,7 +114,7 @@ export async function createRestaurant(r: NewRestaurant): Promise<{ id: string }
 export type RestaurantRow = {
   id: string; slug: string; name: string; status: Status; is_default: boolean; created_at: string;
   owner: string; staff: number; orders30: number; sales30: number; lastOrder: string | null; currency: string; url: string;
-  plan_id: string | null; trial_ends_at: string | null; billing_cycle: string; usage: Usage | null;
+  plan_id: string | null; trial_ends_at: string | null; billing_cycle: string; paid_until: string | null; usage: Usage | null;
 };
 
 /** All restaurants with a few numbers for the portal list. */
@@ -120,7 +122,7 @@ export async function listRestaurants(): Promise<RestaurantRow[]> {
   const db = supabaseAdmin();
   const since = new Date(Date.now() - 30 * 86400000).toISOString();
   const [{ data: rs }, { data: staff }, { data: orders }, { data: settings }] = await Promise.all([
-    db.from("restaurants").select("id, slug, name, status, is_default, created_at, plan_id, trial_ends_at, billing_cycle").order("created_at"),
+    db.from("restaurants").select("id, slug, name, status, is_default, created_at, plan_id, trial_ends_at, billing_cycle, paid_until").order("created_at"),
     db.from("staff").select("restaurant_id, role, email, active").is("support_until", null),
     db.from("orders").select("restaurant_id, total, created_at, status").gte("created_at", since).neq("status", "rejected").limit(100000),
     db.from("settings").select("restaurant_id, currency"),
