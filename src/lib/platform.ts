@@ -121,7 +121,7 @@ export async function listRestaurants(): Promise<RestaurantRow[]> {
   const since = new Date(Date.now() - 30 * 86400000).toISOString();
   const [{ data: rs }, { data: staff }, { data: orders }, { data: settings }] = await Promise.all([
     db.from("restaurants").select("id, slug, name, status, is_default, created_at, plan_id, trial_ends_at, billing_cycle").order("created_at"),
-    db.from("staff").select("restaurant_id, role, email, active"),
+    db.from("staff").select("restaurant_id, role, email, active").is("support_until", null),
     db.from("orders").select("restaurant_id, total, created_at, status").gte("created_at", since).neq("status", "rejected").limit(100000),
     db.from("settings").select("restaurant_id, currency"),
   ]);

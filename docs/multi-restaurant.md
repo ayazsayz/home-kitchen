@@ -181,6 +181,32 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
   - staff and this month's orders against the plan's limits.
   - New restaurant: choose the plan and the trial length (default: the first offered plan, 14 days).
 
+## Support login and audit log (Phase 3, migration 024)
+
+### Log in as a restaurant
+- Portal → Restaurants → **Log in** on a row. The admin enters a reason, which is required.
+- The admin then works in `/admin` as that restaurant's **owner** for 60 minutes (`SUPPORT_MINUTES` in `src/lib/support.ts`).
+- How it works:
+  - a temporary staff row for the admin, with `support_until` and `support_reason`;
+  - every screen and security rule therefore works exactly as for the owner;
+  - anything the admin does is recorded under the name "Support · <email>".
+- Ending:
+  - **End support login** on the blue bar, or "End now" in the portal;
+  - when the time runs out: `has_role_in()` stops honouring the row, `currentStaff()` and the middleware ignore it, and the portal removes it and logs "ran out";
+  - the owner can remove it: Staff page → "Remove access".
+- Support rows aren't listed as staff, don't count towards the plan's staff limit, and aren't counted as owners.
+- A platform admin who is also a restaurant's staff member can't start a support login; use a separate platform login.
+- Platform admins with no support login who open `/admin` are sent to `/platform`.
+
+### Audit log
+- Stored in the `platform_audit` table. Only the server writes it; platform admins can read it; nobody can change or delete entries.
+- What is logged:
+  - support login started (with the reason), ended, ran out, or removed by the restaurant;
+  - restaurant created;
+  - restaurant changes (status, name, plan, trial end, billing), with before and after values;
+  - plans created, changed or deleted.
+- Portal → **Audit log** tab: the latest 200 entries, which can be filtered by restaurant. API: `/api/platform/audit?restaurant=<id>`.
+
 ## Tests
 
 - `tests/e2e/40-tenant-isolation.test.js`: database security between two restaurants.
@@ -206,6 +232,12 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
   - usage and the limit warning;
   - staff, branch and monthly order limits, and foodpanda without the feature;
   - deleting a plan only when it's unused.
+- `tests/e2e/110-support-login.test.js`:
+  - the reason is required; the admin works as owner, with the support bar showing;
+  - the owner sees support is logged in, and it's not listed as staff or counted for the plan;
+  - support login ended from the bar, ran out, or removed by the owner, each logged;
+  - portal changes are logged with before and after values;
+  - owners can't read the log; an admin who is also staff can't start a support login.
 - `tests/e2e/60-platform-onboarding.test.js`:
   - who can open the portal;
   - creating a restaurant (and the failure cases);
@@ -231,7 +263,7 @@ All reports follow the branch chosen in the menu bar. With "All branches" they c
 
 **Phase 3 — rest of the portal:**
 1. Plans and limits, page access per plan, a Plan page for restaurants, and plan management in the portal (migration 023). ✅
-2. Log in as a restaurant, with an audit log.
+2. Log in as a restaurant (support login) and an audit log of portal actions (migration 024). ✅
 3. Usage dashboard and announcements.
 
 **Later phases:**

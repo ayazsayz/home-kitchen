@@ -69,9 +69,10 @@ export async function middleware(req: NextRequest) {
 
   // Signed in: the staff row says which restaurant they work for (own row is readable under RLS).
   const { data: staff } = user
-    ? await supabase.from("staff").select("role, active, restaurant_id, restaurants(plans(features))").eq("user_id", user.id).maybeSingle()
+    ? await supabase.from("staff").select("role, active, restaurant_id, support_until, restaurants(plans(features))").eq("user_id", user.id).maybeSingle()
     : { data: null };
-  const role = staff?.active && isRole(staff.role) ? staff.role : null;
+  const expired = !!staff?.support_until && Date.parse(staff.support_until as string) <= Date.now(); // support login ran out
+  const role = staff?.active && !expired && isRole(staff.role) ? staff.role : null;
   const rid = role ? (staff!.restaurant_id as string) : null;
 
   // APIs check permissions themselves; they just need to know the restaurant.
@@ -83,9 +84,20 @@ export async function middleware(req: NextRequest) {
     url.search = "";
     return respond(null, NextResponse.redirect(url));
   };
+  if (expired && !path.startsWith("/api/")) {
+    const url = req.nextUrl.clone();
+    url.pathname = "/platform";
+    url.search = "?support=expired";
+    return respond(null, NextResponse.redirect(url));
+  }
   const isLogin = path === "/admin/login";
   if (!user) return isLogin ? respond(null) : go("/admin/login");
-  if (!role) return path === "/admin/no-access" ? respond(null) : go("/admin/no-access");
+  if (!role) {
+    // platform admins (no support login, or it ran out) belong in the portal
+    const { data: isAdmin } = await supabase.rpc("is_platform_admin");
+    if (isAdmin) return go("/platform");
+    return path === "/admin/no-access" ? respond(null) : go("/admin/no-access");
+  }
   if (isLogin || path === "/admin/no-access") return go(homeFor(role));
   if (!canOpen(role, path)) return go(homeFor(role));
   // pages the restaurant's plan doesn't include → the Plan page

@@ -4,7 +4,7 @@ import { supabaseBrowser } from "@/lib/supabase";
 import { ROLES, type Role } from "@/lib/roles";
 import { clientRestaurantId } from "@/lib/restaurant-client";
 
-type Staff = { user_id: string; name: string; email: string; role: Role; active: boolean; created_at: string; branch_ids: string[] | null };
+type Staff = { user_id: string; name: string; email: string; role: Role; active: boolean; created_at: string; branch_ids: string[] | null; support_until?: string | null };
 
 export default function StaffPage() {
   const db = useMemo(() => supabaseBrowser(), []);
@@ -13,6 +13,7 @@ export default function StaffPage() {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
   const [me, setMe] = useState("");
+  const [support, setSupport] = useState<Staff[]>([]);
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
 
   const load = useCallback(async () => {
@@ -22,7 +23,9 @@ export default function StaffPage() {
       db.from("branches").select("id, name, is_main").eq("restaurant_id", clientRestaurantId()).eq("active", true).order("is_main", { ascending: false }).order("sort"),
     ]);
     setBranches(bl ?? []);
-    setStaff((data ?? []) as Staff[]);
+    const all = (data ?? []) as Staff[];
+    setStaff(all.filter((x) => !x.support_until));
+    setSupport(all.filter((x) => x.support_until));
     setMe(u.user?.id ?? "");
   }, [db]);
   useEffect(() => {
@@ -77,6 +80,12 @@ export default function StaffPage() {
           <h1 className="text-2xl font-bold">Staff</h1>
           <p className="text-sm text-muted">Each person gets their own login and only sees what their role allows.</p>
         </div>
+        {support.map((s) => (
+          <p key={s.user_id} className="flex flex-wrap items-center gap-2 rounded-xl bg-sky-50 px-4 py-2 text-sm text-sky-900" data-testid="support-note">
+            🛟 Platform support ({s.email}) is logged in to help until {new Date(s.support_until!).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.
+            {s.user_id !== me && <button className="underline" onClick={() => change(s, { active: false })}>Remove access</button>}
+          </p>
+        ))}
         <div className="card overflow-x-auto">
           <table className="w-full min-w-[36rem] text-sm">
             <thead className="text-left text-muted">

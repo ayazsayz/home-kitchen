@@ -3,12 +3,13 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import PlatformHome from "@/components/platform/PlatformHome";
 import { COUNTRIES, currentPlatformAdmin, listPlans, listRestaurants } from "@/lib/platform";
-import { supabaseServer } from "@/lib/supabase-server";
+import { supabaseAdmin, supabaseServer } from "@/lib/supabase-server";
+import { endIfExpired, listAudit } from "@/lib/support";
 
 export const metadata: Metadata = { title: "Platform" };
 export const dynamic = "force-dynamic";
 
-export default async function PlatformPage() {
+export default async function PlatformPage({ searchParams }: { searchParams: Promise<{ support?: string }> }) {
   const admin = await currentPlatformAdmin();
   if (!admin) {
     const { data } = await (await supabaseServer()).auth.getUser();
@@ -21,6 +22,10 @@ export default async function PlatformPage() {
       </div>
     );
   }
+  const ended = await endIfExpired(admin);
+  const expired = ended || (await searchParams).support === "expired";
+  const { data: row } = ended ? { data: null } : await supabaseAdmin().from("staff").select("restaurant_id, support_until").eq("user_id", admin.userId).not("support_until", "is", null).maybeSingle();
+  const sup = row && Date.parse(row.support_until) > Date.now() ? row : null;
   const domain = (process.env.PLATFORM_DOMAIN || "").split(",")[0]?.trim() || "";
-  return <PlatformHome email={admin.email} rows={await listRestaurants()} plans={await listPlans()} domain={domain} countries={Object.entries(COUNTRIES).map(([code, c]) => ({ code, label: c.label }))} />;
+  return <PlatformHome email={admin.email} rows={await listRestaurants()} plans={await listPlans()} domain={domain} audit={await listAudit()} support={sup ? { restaurantId: sup.restaurant_id, until: sup.support_until } : null} expired={expired} countries={Object.entries(COUNTRIES).map(([code, c]) => ({ code, label: c.label }))} />;
 }

@@ -1,3 +1,4 @@
+import { audit } from "@/lib/support";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
 import { cleanPlan, currentPlatformAdmin, listPlans } from "@/lib/platform";
@@ -12,10 +13,12 @@ export async function GET() {
 
 /** New plan. */
 export async function POST(req: Request) {
-  if (!(await currentPlatformAdmin())) return bad("Platform admins only", 403);
+  const admin = await currentPlatformAdmin();
+  if (!admin) return bad("Platform admins only", 403);
   const p = cleanPlan(await req.json().catch(() => ({})));
   if (typeof p === "string") return bad(p);
   const { data, error } = await supabaseAdmin().from("plans").insert(p).select("id").single();
   if (error) return bad(error.code === "23505" ? `A plan with code "${p.code}" already exists` : "Could not save the plan", 409);
+  await audit(admin, "plan_create", null, { plan: p.code, ...p });
   return NextResponse.json({ ok: true, id: data.id });
 }

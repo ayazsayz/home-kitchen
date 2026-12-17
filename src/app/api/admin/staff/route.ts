@@ -1,3 +1,4 @@
+import { audit } from "@/lib/support";
 import { planLimitMessage } from "@/lib/plans";
 import { NextResponse } from "next/server";
 import { requestDb } from "@/lib/tenant";
@@ -12,7 +13,7 @@ async function ownerOnly() {
 }
 
 async function activeOwners(exceptUserId?: string) {
-  let q = (await requestDb()).from("staff").select("user_id", { count: "exact", head: true }).eq("role", "owner").eq("active", true);
+  let q = (await requestDb()).from("staff").select("user_id", { count: "exact", head: true }).eq("role", "owner").eq("active", true).is("support_until", null);
   if (exceptUserId) q = q.neq("user_id", exceptUserId);
   const { count } = await q;
   return count ?? 0;
@@ -53,6 +54,13 @@ export async function PATCH(req: Request) {
   const db = await requestDb();
   const { data: target } = await db.from("staff").select("*").eq("user_id", userId).maybeSingle();
   if (!target) return bad("Staff member not found", 404);
+  if (target.support_until) {
+    // a platform support login: the owner can only remove it
+    if (b.active !== false) return bad("A support login can't be changed — remove it instead");
+    await audit({ userId: target.user_id, email: target.email }, "support_removed", target.restaurant_id, { removed_by: me.email });
+    await (await requestDb()).from("staff").delete().eq("user_id", userId);
+    return NextResponse.json({ ok: true });
+  }
 
   const patch: Record<string, unknown> = {};
   if (b.name !== undefined) patch.name = String(b.name).trim().slice(0, 60);
