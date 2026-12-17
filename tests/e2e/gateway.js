@@ -16,6 +16,7 @@ const session = (id, email) => {
 };
 const send = (res, code, body) => { res.writeHead(code, { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" }); res.end(body === undefined ? "" : JSON.stringify(body)); };
 const stripeSessions = new Map();
+const links = new Map();
 const server = http.createServer((req, res) => {
   if (req.method === "OPTIONS") return send(res, 204);
   const url = new URL(req.url, "http://x");
@@ -46,6 +47,24 @@ const server = http.createServer((req, res) => {
       return send(res, 200, userObj(c.sub, c.email));
     }
     if (url.pathname === "/auth/v1/logout") return send(res, 204);
+    // one-time sign-in links (support login hand-off): generate_link (service role) → verify with the hashed token
+    if (url.pathname === "/auth/v1/admin/generate_link") {
+      if (decode(String(req.headers.authorization || "").replace(/^Bearer /, ""))?.role !== "service_role") return send(res, 403, { msg: "service role only" });
+      const b = JSON.parse(raw || "{}");
+      const row = sql(`select id||'|'||email from auth.users where lower(email) = lower('${String(b.email).replace(/'/g, "''")}')`);
+      if (!row) return send(res, 404, { msg: "User not found" });
+      const [id, email] = row.split("|");
+      const hashed = crypto.randomBytes(16).toString("hex");
+      links.set(hashed, { id, email, at: Date.now() });
+      return send(res, 200, { ...userObj(id, email), action_link: `http://x/verify?token=${hashed}`, hashed_token: hashed, email_otp: "000000", redirect_to: "", verification_type: b.type || "magiclink" });
+    }
+    if (url.pathname === "/auth/v1/verify" && req.method === "POST") {
+      const b = JSON.parse(raw || "{}");
+      const l = links.get(b.token_hash);
+      links.delete(b.token_hash); // one time only
+      if (!l || Date.now() - l.at > 3600000) return send(res, 403, { code: 403, error_code: "otp_expired", msg: "Email link is invalid or has expired" });
+      return send(res, 200, session(l.id, l.email));
+    }
     // service-role user admin (create / delete / update password) — enough for staff and onboarding
     if (url.pathname.startsWith("/auth/v1/admin/users")) {
       const role = decode(String(req.headers.authorization || "").replace(/^Bearer /, ""))?.role;

@@ -7,6 +7,8 @@ import { listAnnouncements } from "@/lib/announcements";
 import { billingCardAvailable, listInvoices } from "@/lib/billing";
 import { supabaseAdmin, supabaseServer } from "@/lib/supabase-server";
 import { endIfExpired, listAudit } from "@/lib/support";
+import { platformHost } from "@/lib/platform-host";
+import SignOutButton from "@/components/platform/SignOutButton";
 
 export const metadata: Metadata = { title: "Platform" };
 export const dynamic = "force-dynamic";
@@ -15,12 +17,13 @@ export default async function PlatformPage({ searchParams }: { searchParams: Pro
   const admin = await currentPlatformAdmin();
   if (!admin) {
     const { data } = await (await supabaseServer()).auth.getUser();
-    if (!data.user) redirect("/admin/login?next=/platform");
+    if (!data.user) redirect("/platform/login");
     return (
       <div className="mx-auto mt-24 max-w-md space-y-3 px-4 text-center" data-testid="platform-no-access">
         <h1 className="text-2xl font-bold">No access</h1>
         <p className="text-muted">This page is for the people who run the platform. You&apos;re signed in as {data.user.email}.</p>
-        <Link href="/admin" className="btn-ghost inline-block">Go to your restaurant</Link>
+        <SignOutButton to="/platform/login" />
+        {!platformHost() && <Link href="/admin" className="btn-ghost ms-2 inline-block">Go to your restaurant</Link>}
       </div>
     );
   }

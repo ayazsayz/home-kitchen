@@ -7,8 +7,8 @@ export default function SupportBar({ until }: { until: string }) {
   const time = new Date(until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   async function end() {
     setBusy(true);
-    await fetch("/api/platform/support/end", { method: "POST" }).catch(() => {});
-    window.location.href = "/platform";
+    const r = await fetch("/api/admin/support/end", { method: "POST" }).then((x) => x.json()).catch(() => ({}));
+    window.location.href = r.url || "/platform";
   }
   return (
     <div className="no-print flex flex-wrap items-center justify-center gap-3 bg-sky-700 px-4 py-2 text-sm text-white" data-testid="support-bar">

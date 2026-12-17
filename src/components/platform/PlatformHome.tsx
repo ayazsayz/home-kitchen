@@ -115,7 +115,7 @@ export default function PlatformHome({ email, rows: initial, domain, countries, 
         </div>
         <div className="flex gap-2">
           <button className="btn" onClick={() => { setTab("restaurants"); setForm({ ...EMPTY, ownerPassword: password(), planId: offered[0]?.id ?? "" }); setSlugTouched(false); setCreated(null); setErr(""); }}>+ New restaurant</button>
-          <button className="btn-ghost" onClick={async () => { await supabaseBrowser().auth.signOut(); window.location.href = "/admin/login?next=/platform"; }}>Sign out</button>
+          <button className="btn-ghost" onClick={async () => { await supabaseBrowser().auth.signOut(); window.location.href = "/platform/login"; }}>Sign out</button>
         </div>
       </header>
 
@@ -130,7 +130,10 @@ export default function PlatformHome({ email, rows: initial, domain, countries, 
       {active && (
         <p className="flex flex-wrap items-center gap-3 rounded-xl bg-sky-50 px-4 py-2 text-sm text-sky-900" data-testid="support-active">
           🛟 You&apos;re logged in to {rows.find((r) => r.id === active.restaurantId)?.name ?? "a restaurant"} for support until {new Date(active.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}.
-          <a href="/admin" className="underline">Go back to it</a>
+          <button className="underline" onClick={async () => {
+            const r = await fetch("/api/platform/support/resume", { method: "POST" }).then((x) => x.json()).catch(() => ({}));
+            if (r.url) window.location.href = r.url;
+          }}>Go back to it</button>
           <button className="underline" onClick={endSupport}>End now</button>
         </p>
       )}

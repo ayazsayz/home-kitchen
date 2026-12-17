@@ -1,6 +1,7 @@
 import "server-only";
 import { supabaseAdmin } from "./supabase-server";
 import type { PlatformAdmin } from "./platform";
+import { platformHost, requestBase } from "./platform-host";
 
 /** Support logins: a platform admin works inside a restaurant as its owner for a limited time. All logged. */
 
@@ -53,4 +54,35 @@ export async function listAudit(restaurantId?: string, limit = 200): Promise<Aud
   if (restaurantId) q = q.eq("restaurant_id", restaurantId);
   const { data } = await q;
   return (data ?? []) as AuditRow[];
+}
+
+// ============================================================== hand-off to the restaurant's address (PLATFORM_HOST)
+/**
+ * The restaurant's own web address, with this request's protocol (and port, for local setups):
+ * its custom domain, DEFAULT_RESTAURANT_URL for the original install, its sub-domain, or this address.
+ */
+export async function restaurantOrigin(rid: string, headers: Headers, url: string) {
+  const b = requestBase(headers, url);
+  const port = b.port ? `:${b.port}` : "";
+  const db = supabaseAdmin();
+  const { data: dom } = await db.from("restaurant_domains").select("domain").eq("restaurant_id", rid).limit(1).maybeSingle();
+  if (dom?.domain) return `${b.proto}://${dom.domain}${port}`;
+  const { data: r } = await db.from("restaurants").select("slug, is_default").eq("id", rid).maybeSingle();
+  if (r?.is_default && process.env.DEFAULT_RESTAURANT_URL) return process.env.DEFAULT_RESTAURANT_URL.replace(/\/+$/, "");
+  const d = (process.env.PLATFORM_DOMAIN || "").split(",")[0]?.trim();
+  if (r && d) return `${b.proto}://${r.slug.toLowerCase()}.${d}${port}`;
+  return `${b.proto}://${b.host}`;
+}
+
+/**
+ * Where to send a platform admin to work in the restaurant. Without PLATFORM_HOST it's /admin on this address
+ * (same session). With it, a one-time sign-in link for the restaurant's address, because the platform session
+ * belongs to the platform address only.
+ */
+export async function supportEntryUrl(admin: PlatformAdmin, rid: string, headers: Headers, url: string): Promise<string> {
+  if (!platformHost()) return "/admin";
+  const { data, error } = await supabaseAdmin().auth.admin.generateLink({ type: "magiclink", email: admin.email });
+  const token = data?.properties?.hashed_token;
+  if (error || !token) throw new Error("Could not make the sign-in link");
+  return `${await restaurantOrigin(rid, headers, url)}/api/support/enter?t=${encodeURIComponent(token)}`;
 }

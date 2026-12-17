@@ -1,7 +1,7 @@
 // Plans: the portal edits plans and moves a restaurant onto one; screens not in the plan are locked and open the
 // Plan page; limits (staff, branches, orders per month) are enforced with clear messages; foodpanda needs the feature.
 const { chromium } = require("playwright");
-const { BASE, sql, check, login, finish } = require("./lib");
+const { BASE, sql, check, login, finish, PLATFORM, HOSTS, platformLogin } = require("./lib");
 
 const RID = () => sql("select id from restaurants where is_default");
 const cleanup = () => {
@@ -16,7 +16,7 @@ const cleanup = () => {
   const rid = RID();
   check(sql(`select p.code from restaurants r join plans p on p.id = r.plan_id where r.id = '${rid}'`) === "business", "existing restaurant starts on Business (keeps everything)");
 
-  const b = await chromium.launch();
+  const b = await chromium.launch({ args: HOSTS });
   const newPage = async () => {
     const p = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
     p.on("pageerror", (e) => check(false, "page error: " + e.message));
@@ -29,8 +29,8 @@ const cleanup = () => {
   const ordersNow = Number(sql(`select count(*) from orders where restaurant_id = '${rid}' and created_at >= (date_trunc('month', now() at time zone 'Asia/Karachi') at time zone 'Asia/Karachi')`));
   const branchesNow = Number(sql(`select count(*) from branches where restaurant_id = '${rid}' and active`));
   const p = await newPage();
-  await login(p, "admin@platform.test");
-  await p.goto(`${BASE}/platform`);
+  await platformLogin(p, "admin@platform.test");
+  await p.goto(`${PLATFORM}/platform`);
   await p.click("[data-testid=tab-plans]");
   check((await p.locator("[data-testid=plan-row]").count()) >= 3, "Plans tab lists Basic, Pro and Business");
   await p.click("button:has-text('+ New plan')");

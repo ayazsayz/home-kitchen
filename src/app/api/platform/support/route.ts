@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { currentPlatformAdmin } from "@/lib/platform";
-import { startSupport } from "@/lib/support";
+import { startSupport, supportEntryUrl } from "@/lib/support";
 
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
 
@@ -13,5 +13,5 @@ export async function POST(req: Request) {
   if (reason.length < 3) return bad("Say why you're logging in (it goes in the audit log)");
   const r = await startSupport(admin, String(b.restaurant_id ?? ""), reason);
   if ("error" in r) return bad(r.error, 409);
-  return NextResponse.json({ ok: true, until: r.until, url: "/admin" });
+  return NextResponse.json({ ok: true, until: r.until, url: await supportEntryUrl(admin, String(b.restaurant_id), req.headers, req.url) });
 }

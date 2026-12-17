@@ -3,17 +3,31 @@ import { createServerClient } from "@supabase/ssr";
 import { canOpen, homeFor, isRole } from "@/lib/roles";
 import { AREA_HEADER, RESTAURANT_HEADER, resolveHost } from "@/lib/tenant-resolve";
 import { featureForPath, hasFeature } from "@/lib/plans";
+import { isPlatformHost, platformHost, platformUrl } from "@/lib/platform-host";
 
 /**
  * Every request: works out which restaurant it is for and passes it on in a header the server trusts.
  *  - /admin and /api/admin: the signed-in staff member's restaurant (also: session refresh, login and role checks)
  *  - /platform and /api/platform: no restaurant (the platform portal); session refresh only
  *  - everything else: the restaurant of the web address (sub-domain, custom domain, or the default restaurant)
+ * With PLATFORM_HOST set, the portal only opens on that address and that address shows nothing else.
  */
 export async function middleware(req: NextRequest) {
   const path = req.nextUrl.pathname;
   const platformArea = path.startsWith("/platform") || path.startsWith("/api/platform");
   const staffArea = platformArea || path.startsWith("/admin") || path.startsWith("/api/admin");
+  const host = req.headers.get("x-forwarded-host") || req.headers.get("host") || "";
+  const notFound = () => new NextResponse("Not found.", { status: 404, headers: { "content-type": "text/plain; charset=utf-8" } });
+  if (platformHost()) {
+    const onPlatform = isPlatformHost(host);
+    // the platform address: only the portal (+ provider webhooks and cron, which may be pointed at any address)
+    if (onPlatform && !platformArea && !path.startsWith("/api/billing/") && !path.startsWith("/api/cron/")) {
+      if (path.startsWith("/api/")) return notFound();
+      return NextResponse.redirect(platformUrl(req.headers, req.url, "/platform"));
+    }
+    // restaurant addresses never show the portal
+    if (!onPlatform && platformArea) return notFound();
+  }
   const pending: { name: string; value: string; options?: Parameters<NextResponse["cookies"]["set"]>[2] }[] = [];
 
   const respond = (rid: string | null, res?: NextResponse) => {
@@ -32,7 +46,7 @@ export async function middleware(req: NextRequest) {
   if (!staffArea) {
     let r;
     try {
-      r = await resolveHost(req.headers.get("x-forwarded-host") || req.headers.get("host") || "");
+      r = await resolveHost(host);
     } catch {
       return new NextResponse("Service temporarily unavailable — please try again in a moment.", { status: 503 });
     }
@@ -84,18 +98,13 @@ export async function middleware(req: NextRequest) {
     url.search = "";
     return respond(null, NextResponse.redirect(url));
   };
-  if (expired && !path.startsWith("/api/")) {
-    const url = req.nextUrl.clone();
-    url.pathname = "/platform";
-    url.search = "?support=expired";
-    return respond(null, NextResponse.redirect(url));
-  }
+  if (expired && !path.startsWith("/api/")) return respond(null, NextResponse.redirect(platformUrl(req.headers, req.url, "/platform?support=expired")));
   const isLogin = path === "/admin/login";
   if (!user) return isLogin ? respond(null) : go("/admin/login");
   if (!role) {
     // platform admins (no support login, or it ran out) belong in the portal
     const { data: isAdmin } = await supabase.rpc("is_platform_admin");
-    if (isAdmin) return go("/platform");
+    if (isAdmin) return respond(null, NextResponse.redirect(platformUrl(req.headers, req.url, "/platform")));
     return path === "/admin/no-access" ? respond(null) : go("/admin/no-access");
   }
   if (isLogin || path === "/admin/no-access") return go(homeFor(role));
