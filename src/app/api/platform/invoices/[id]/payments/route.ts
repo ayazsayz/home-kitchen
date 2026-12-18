@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
-import { currentPlatformAdmin } from "@/lib/platform";
+import { platformCan } from "@/lib/platform";
 import { METHODS, recordPayment, type Method } from "@/lib/billing";
 
 /** Record a payment received for this invoice: { amount, method, reference, note?, paid_at? }. */
 export async function POST(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const admin = await currentPlatformAdmin();
-  if (!admin) return NextResponse.json({ error: "Platform admins only" }, { status: 403 });
+  const admin = await platformCan("billing");
+  if (!admin) return NextResponse.json({ error: "Your platform role can't do this" }, { status: 403 });
   const b = await req.json().catch(() => ({}));
   const amount = Number(b.amount);
   if (!(amount > 0)) return NextResponse.json({ error: "Enter the amount" }, { status: 400 });

@@ -14,7 +14,7 @@ const lastAction = () => sql("select action from platform_audit order by id desc
 (async () => {
   cleanup();
   sql(`insert into auth.users (id, email, encrypted_password) values ('${ADMIN}', 'support@platform.test', 'secret123')`);
-  sql(`insert into platform_admins (user_id) values ('${ADMIN}') on conflict do nothing`);
+  sql(`insert into platform_admins (user_id, role) values ('${ADMIN}', 'super_admin') on conflict do nothing`);
   const rid = sql("select id from restaurants where is_default");
   const name = sql(`select name from restaurants where id = '${rid}'`);
   const staffBefore = sql(`select plan_usage('${rid}')->>'staff'`);

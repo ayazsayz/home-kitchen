@@ -18,7 +18,7 @@ const cleanup = () => sql("delete from restaurants where slug = 'kebab'; delete 
 (async () => {
   cleanup();
   sql("insert into auth.users (id, email, encrypted_password) values ('55555555-5555-5555-5555-555555555555', 'admin@platform.test', 'secret123')");
-  sql("insert into platform_admins (user_id) values ('55555555-5555-5555-5555-555555555555')");
+  sql("insert into platform_admins (user_id, role) values ('55555555-5555-5555-5555-555555555555', 'super_admin')");
 
   const b = await chromium.launch({ args: HOSTS });
   const newPage = async () => {

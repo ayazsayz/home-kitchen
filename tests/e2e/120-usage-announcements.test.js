@@ -14,7 +14,7 @@ const cleanup = () => {
 (async () => {
   cleanup();
   sql(`insert into auth.users (id, email, encrypted_password) values ('${ADMIN}', 'usage@platform.test', 'secret123'), ('${COOK}', 'cook120@test.com', 'secret123')`);
-  sql(`insert into platform_admins (user_id) values ('${ADMIN}') on conflict do nothing`);
+  sql(`insert into platform_admins (user_id, role) values ('${ADMIN}', 'super_admin') on conflict do nothing`);
   const rid = sql("select id from restaurants where is_default");
   sql(`insert into staff (user_id, name, email, role, active, restaurant_id) values ('${COOK}', 'Cook 120', 'cook120@test.com', 'cook', true, '${rid}')`);
   sql(`insert into restaurants (id, slug, name, status, plan_id, trial_ends_at) values ('${TRIAL}', 'trial-120', 'Trial Grill', 'trial', (select id from plans where code = 'basic'), now() + interval '2 days 1 hour')`);

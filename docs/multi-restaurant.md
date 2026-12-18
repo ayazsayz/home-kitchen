@@ -359,6 +359,36 @@ Steps:
 2. Optional: set `DEFAULT_RESTAURANT_URL` (e.g. `https://the-burger-rack.vercel.app`) so support logins for the original restaurant open there.
 3. Platform users then sign in at `https://admin.itechouse.com/platform/login`.
 
+## Platform team and roles (Phase 5 step 4, migration 029)
+- New `platform_admins` columns: `role`, `name`, `email`, `active`, `invited_by`, `last_seen_at`. Everyone who was already there became a super admin.
+- `is_platform_admin()` only counts active people, and `currentPlatformAdmin()` returns `null` for switched-off people.
+
+**Roles** (`src/lib/platform-roles.ts`). Everyone active can see the whole portal; the role decides what they can change:
+
+| Role | Can change |
+|---|---|
+| Super admin | everything, including the **Team** tab |
+| Admin | restaurants, plans, announcements, billing, support logins |
+| Billing | invoices and payments |
+| Support | support logins |
+| Viewer | nothing (look only) |
+
+- **APIs:** each write API checks with `platformCan(perm)` and answers 403 "Your platform role can't do this". The portal also hides or locks the controls a role can't use.
+
+**Team tab** (super admins):
+- **Add a person:**
+  - email, name, role and a password (a new login is created with it, and the password is shown once to pass on);
+  - an existing login keeps its own password;
+  - restaurant staff logins are refused (migration 028).
+- Change a role, switch someone off or on, or set a new password.
+- You can't change your own role or switch yourself off, and there is always at least one active super admin.
+- Switching someone off takes effect on their next click and ends any support login they have running.
+- All changes go in the audit log.
+
+**First super admin without SQL:** set `PLATFORM_SUPER_ADMINS=you@example.com`.
+- On that login's first portal sign-in, it becomes a super admin. A restaurant staff login can't become one.
+- Remove the setting afterwards, and keep Supabase **public sign-ups off** (Authentication → Providers → Email), so nobody can register that email themselves.
+
 ## Tests
 
 - `tests/e2e/40-tenant-isolation.test.js`: database security between two restaurants.
@@ -413,6 +443,11 @@ Steps:
   - hand-off to the restaurant's own address with a one-time link; a made-up link fails;
   - ending signs out of the restaurant address;
   - the database refuses overlaps.
+- `tests/e2e/160-platform-team.test.js`:
+  - first super admin from `PLATFORM_SUPER_ADMINS`;
+  - adding people (new and existing logins, refusing restaurant staff);
+  - what the billing, support and viewer roles can do, in the portal and the APIs;
+  - role change, switching off (support login ended), new password, and no locking yourself out.
 - `tests/e2e/150-app-roles.test.js`: starts a platform-only copy and a restaurants-only copy of the built app (ports 3201 and 3202), then checks:
   - what each one serves and refuses;
   - which one runs the billing job;
@@ -454,7 +489,7 @@ Steps:
 1. Database rule keeping platform users and staff apart (migration 028). ✅
 2. Portal on its own address with its own sign-in, and support hand-off (`PLATFORM_HOST`). ✅
 3. Deploy the portal as its own Vercel project (`APP_ROLE=platform` / `restaurants`). ✅
-4. Team tab: invite and deactivate platform users, with roles (super admin, admin, billing, support, viewer).
+4. Team tab and roles: super admin, admin, billing, support, viewer (migration 029). ✅
 5. Hardening: two-step sign-in, shorter sessions, optional IP allow-list.
 
 **Later phases:**

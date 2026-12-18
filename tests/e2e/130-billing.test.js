@@ -15,7 +15,7 @@ const status = () => sql("select status from restaurants where slug = 'bill-bist
 (async () => {
   cleanup();
   sql(`insert into auth.users (id, email, encrypted_password) values ('${ADMIN}', 'billing@platform.test', 'secret123')`);
-  sql(`insert into platform_admins (user_id) values ('${ADMIN}') on conflict do nothing`);
+  sql(`insert into platform_admins (user_id, role) values ('${ADMIN}', 'super_admin') on conflict do nothing`);
   const b = await chromium.launch({ args: HOSTS });
   const newPage = async () => {
     const p = await (await b.newContext({ viewport: { width: 1280, height: 900 } })).newPage();

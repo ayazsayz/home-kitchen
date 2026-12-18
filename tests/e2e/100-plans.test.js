@@ -12,7 +12,7 @@ const cleanup = () => {
 (async () => {
   cleanup();
   sql("insert into auth.users (id, email, encrypted_password) values ('55555555-5555-5555-5555-555555555555', 'admin@platform.test', 'secret123')");
-  sql("insert into platform_admins (user_id) values ('55555555-5555-5555-5555-555555555555') on conflict do nothing");
+  sql("insert into platform_admins (user_id, role) values ('55555555-5555-5555-5555-555555555555', 'super_admin') on conflict do nothing");
   const rid = RID();
   check(sql(`select p.code from restaurants r join plans p on p.id = r.plan_id where r.id = '${rid}'`) === "business", "existing restaurant starts on Business (keeps everything)");
 

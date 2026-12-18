@@ -15,7 +15,7 @@ const NEW: Draft = { code: "", name: "", currency: "PKR", price_monthly: "0", pr
 const LIMIT_FIELDS: [keyof Draft, string][] = [["max_branches", "Branches"], ["max_staff", "Staff logins"], ["max_orders_month", "Orders / month"], ["max_menu_items", "Menu items"]];
 
 /** Platform portal: the plans restaurants can be on — prices, limits and included screens. */
-export default function PlansEditor({ plans, onChange }: { plans: Plan[]; onChange: (p: Plan[]) => void }) {
+export default function PlansEditor({ plans, onChange, canEdit = true }: { plans: Plan[]; onChange: (p: Plan[]) => void; canEdit?: boolean }) {
   const [edit, setEdit] = useState<Draft | null>(null);
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -54,7 +54,7 @@ export default function PlansEditor({ plans, onChange }: { plans: Plan[]; onChan
     <section className="space-y-4" data-testid="plans-editor">
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted">Changes apply to every restaurant on the plan straight away. Empty limit = unlimited.</p>
-        <button className="btn" onClick={() => { setEdit({ ...NEW }); setErr(""); }}>+ New plan</button>
+        {canEdit && <button className="btn" onClick={() => { setEdit({ ...NEW }); setErr(""); }}>+ New plan</button>}
       </div>
 
       {e && (
@@ -113,8 +113,10 @@ export default function PlansEditor({ plans, onChange }: { plans: Plan[]; onChan
                 {LIMIT_FIELDS.map(([k]) => <td key={k} className="p-3 text-right">{(p[k as keyof Plan] as number | null) ?? "∞"}</td>)}
                 <td className="p-3 text-xs">{p.features.length ? p.features.join(", ") : "core only"}</td>
                 <td className="whitespace-nowrap p-3 text-right">
-                  <button className="text-brand underline" onClick={() => { setEdit(toDraft(p)); setErr(""); }}>Edit</button>
-                  <button className="ms-3 text-muted underline" onClick={() => remove(p)}>Delete</button>
+                  {canEdit && <>
+                    <button className="text-brand underline" onClick={() => { setEdit(toDraft(p)); setErr(""); }}>Edit</button>
+                    <button className="ms-3 text-muted underline" onClick={() => remove(p)}>Delete</button>
+                  </>}
                 </td>
               </tr>
             ))}

@@ -1,7 +1,7 @@
 import { audit } from "@/lib/support";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
-import { cleanPlan, currentPlatformAdmin, listPlans } from "@/lib/platform";
+import { cleanPlan, currentPlatformAdmin, platformCan, listPlans } from "@/lib/platform";
 
 export const dynamic = "force-dynamic";
 const bad = (error: string, status = 400) => NextResponse.json({ error }, { status });
@@ -13,8 +13,8 @@ export async function GET() {
 
 /** New plan. */
 export async function POST(req: Request) {
-  const admin = await currentPlatformAdmin();
-  if (!admin) return bad("Platform admins only", 403);
+  const admin = await platformCan("plans");
+  if (!admin) return bad("Your platform role can't do this", 403);
   const p = cleanPlan(await req.json().catch(() => ({})));
   if (typeof p === "string") return bad(p);
   const { data, error } = await supabaseAdmin().from("plans").insert(p).select("id").single();
