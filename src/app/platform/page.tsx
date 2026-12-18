@@ -10,6 +10,7 @@ import { endIfExpired, listAudit } from "@/lib/support";
 import { separatePortal } from "@/lib/platform-host";
 import { permsOf } from "@/lib/platform-roles";
 import { listTeam } from "@/lib/platform-team";
+import { mfaEnabled } from "@/lib/platform-mfa";
 import SignOutButton from "@/components/platform/SignOutButton";
 
 export const metadata: Metadata = { title: "Platform" };
@@ -36,5 +37,5 @@ export default async function PlatformPage({ searchParams }: { searchParams: Pro
   const domain = (process.env.PLATFORM_DOMAIN || "").split(",")[0]?.trim() || "";
   const [rows, plans, audit, announcements, invoices] = await Promise.all([listRestaurants(), listPlans(), listAudit(), listAnnouncements(), listInvoices()]);
   const usage = await platformUsage(rows, plans);
-  return <PlatformHome email={admin.email} rows={rows} plans={plans} usage={usage} announcements={announcements} invoices={invoices} billingCard={billingCardAvailable()} role={admin.role} can={permsOf(admin.role)} team={permsOf(admin.role).team ? await listTeam() : []} meId={admin.userId} domain={domain} audit={audit} support={sup ? { restaurantId: sup.restaurant_id, until: sup.support_until } : null} expired={expired} countries={Object.entries(COUNTRIES).map(([code, c]) => ({ code, label: c.label }))} />;
+  return <PlatformHome email={admin.email} rows={rows} plans={plans} usage={usage} announcements={announcements} invoices={invoices} billingCard={billingCardAvailable()} role={admin.role} can={permsOf(admin.role)} team={permsOf(admin.role).team ? await listTeam() : []} meId={admin.userId} mfaOn={await mfaEnabled(admin.userId)} domain={domain} audit={audit} support={sup ? { restaurantId: sup.restaurant_id, until: sup.support_until } : null} expired={expired} countries={Object.entries(COUNTRIES).map(([code, c]) => ({ code, label: c.label }))} />;
 }

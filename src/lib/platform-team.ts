@@ -3,14 +3,20 @@ import { supabaseAdmin } from "./supabase-server";
 import { audit, endSupport } from "./support";
 import { isPlatformRole, type PlatformRole } from "./platform-roles";
 import type { PlatformAdmin } from "./platform";
+import { resetMfa } from "./platform-mfa";
 
 /** Portal → Team: the people who run the platform (migration 029). Super admins only. */
 
-export type TeamMember = { user_id: string; email: string; name: string; role: PlatformRole; active: boolean; invited_by: string; created_at: string; last_seen_at: string | null };
+export type TeamMember = { user_id: string; email: string; name: string; role: PlatformRole; active: boolean; invited_by: string; created_at: string; last_seen_at: string | null; mfa: boolean };
 
 export async function listTeam(): Promise<TeamMember[]> {
-  const { data } = await supabaseAdmin().from("platform_admins").select("user_id, email, name, role, active, invited_by, created_at, last_seen_at").order("created_at");
-  return (data ?? []) as TeamMember[];
+  const db = supabaseAdmin();
+  const [{ data }, { data: mfa }] = await Promise.all([
+    db.from("platform_admins").select("user_id, email, name, role, active, invited_by, created_at, last_seen_at").order("created_at"),
+    db.from("platform_mfa").select("user_id").not("enabled_at", "is", null),
+  ]);
+  const on = new Set((mfa ?? []).map((m) => m.user_id));
+  return ((data ?? []) as Omit<TeamMember, "mfa">[]).map((m) => ({ ...m, mfa: on.has(m.user_id) }));
 }
 
 const activeSupers = async (except?: string) => {
@@ -52,7 +58,7 @@ export async function invite(by: PlatformAdmin, x: { email: string; name: string
 
 /** Change someone's role, name, on/off, or set a new password. You can't change your own role or switch yourself off,
  *  and there's always at least one active super admin. */
-export async function updateMember(by: PlatformAdmin, userId: string, b: { role?: string; active?: boolean; name?: string; password?: string }): Promise<string | null> {
+export async function updateMember(by: PlatformAdmin, userId: string, b: { role?: string; active?: boolean; name?: string; password?: string; resetMfa?: boolean }): Promise<string | null> {
   const db = supabaseAdmin();
   const { data: m } = await db.from("platform_admins").select("email, role, active, name").eq("user_id", userId).maybeSingle();
   if (!m) return "Not on the team";
@@ -74,12 +80,16 @@ export async function updateMember(by: PlatformAdmin, userId: string, b: { role?
     const { error } = await db.auth.admin.updateUserById(userId, { password: b.password });
     if (error) return "Could not set the password";
   }
+  if (b.resetMfa) {
+    if (userId === by.userId) return "Reset your own two-step sign-in by setting it up again";
+    await resetMfa(userId);
+  }
   if (Object.keys(patch).length) {
     const { error } = await db.from("platform_admins").update(patch).eq("user_id", userId);
     if (error) return "Could not save";
   }
   if (patch.active === false) await endSupport({ userId, email: m.email }, "removed"); // switched off: no support login left behind
   const changes = Object.fromEntries(Object.keys(patch).map((k) => [k, { from: (m as Record<string, unknown>)[k], to: patch[k] }]));
-  if (Object.keys(changes).length || b.password) await audit(by, "team_update", null, { email: m.email, ...changes, ...(b.password ? { password: "changed" } : {}) });
+  if (Object.keys(changes).length || b.password || b.resetMfa) await audit(by, "team_update", null, { email: m.email, ...changes, ...(b.password ? { password: "changed" } : {}), ...(b.resetMfa ? { two_step: "reset" } : {}) });
   return null;
 }

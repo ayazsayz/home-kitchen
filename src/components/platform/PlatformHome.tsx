@@ -9,6 +9,7 @@ import UsageDashboard from "./UsageDashboard";
 import AnnouncementsEditor from "./AnnouncementsEditor";
 import BillingTab from "./BillingTab";
 import TeamTab from "./TeamTab";
+import MfaSetup from "./MfaSetup";
 import type { TeamMember } from "@/lib/platform-team";
 import { PLATFORM_ROLES, type PlatformPerm, type PlatformRole } from "@/lib/platform-roles";
 import type { InvoiceRow } from "@/lib/billing";
@@ -48,10 +49,11 @@ function Use({ used, max }: { used: number; max: number | null }) {
 type Tab = "restaurants" | "usage" | "billing" | "announcements" | "plans" | "audit" | "team";
 const ALL_TABS: [Tab, string][] = [["restaurants", "Restaurants"], ["usage", "Usage"], ["billing", "Billing"], ["announcements", "Announcements"], ["plans", "Plans"], ["audit", "Audit log"]];
 type Support = { restaurantId: string; until: string } | null;
-export default function PlatformHome({ email, rows: initial, domain, countries, plans: initialPlans, audit, support, expired = false, usage, announcements, invoices, billingCard = false, role, can, team, meId }: {
+export default function PlatformHome({ email, rows: initial, domain, countries, plans: initialPlans, audit, support, expired = false, usage, announcements, invoices, billingCard = false, role, can, team, meId, mfaOn = false }: {
   email: string; rows: RestaurantRow[]; domain: string; countries: { code: string; label: string }[]; plans: Plan[]; audit: AuditRow[]; support: Support; expired?: boolean; usage: PlatformUsage; announcements: AnnouncementRow[]; invoices: InvoiceRow[]; billingCard?: boolean;
-  role: PlatformRole; can: Record<PlatformPerm, boolean>; team: TeamMember[]; meId: string;
+  role: PlatformRole; can: Record<PlatformPerm, boolean>; team: TeamMember[]; meId: string; mfaOn?: boolean;
 }) {
+  const [mfaOpen, setMfaOpen] = useState(false);
   const TABS = can.team ? [...ALL_TABS, ["team", "Team"] as [Tab, string]] : ALL_TABS;
   const [rows, setRows] = useState(initial);
   const [plans, setPlans] = useState(initialPlans);
@@ -120,10 +122,12 @@ export default function PlatformHome({ email, rows: initial, domain, countries, 
         </div>
         <div className="flex gap-2">
           {can.restaurants && <button className="btn" onClick={() => { setTab("restaurants"); setForm({ ...EMPTY, ownerPassword: password(), planId: offered[0]?.id ?? "" }); setSlugTouched(false); setCreated(null); setErr(""); }}>+ New restaurant</button>}
-          <button className="btn-ghost" onClick={async () => { await supabaseBrowser().auth.signOut(); window.location.href = "/platform/login"; }}>Sign out</button>
+          {!mfaOn && <button className="btn-ghost" onClick={() => setMfaOpen(true)} data-testid="mfa-setup-open">🔒 Set up two-step sign-in</button>}
+          <button className="btn-ghost" onClick={async () => { await fetch("/api/platform/session", { method: "DELETE" }).catch(() => {}); await supabaseBrowser().auth.signOut(); window.location.href = "/platform/login"; }}>Sign out</button>
         </div>
       </header>
 
+      {mfaOpen && <div className="card max-w-md p-4"><MfaSetup onDone={() => window.location.reload()} onCancel={() => setMfaOpen(false)} /></div>}
       <nav className="flex gap-2" aria-label="Portal sections">
         {TABS.map(([t, label]) => (
           <button key={t} className={`rounded-lg px-3 py-1.5 text-sm font-medium ${tab === t ? "bg-brand/10 text-brand-dark" : "text-muted"}`} onClick={() => setTab(t)} data-testid={`tab-${t}`}>

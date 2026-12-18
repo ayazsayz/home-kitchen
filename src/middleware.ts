@@ -4,6 +4,7 @@ import { canOpen, homeFor, isRole } from "@/lib/roles";
 import { AREA_HEADER, RESTAURANT_HEADER, resolveHost } from "@/lib/tenant-resolve";
 import { featureForPath, hasFeature } from "@/lib/plans";
 import { appRole, isPlatformHost, platformHost, platformUrl } from "@/lib/platform-host";
+import { OPEN_PLATFORM_PATHS, SESSION_COOKIE, clientIp, cookieOptions, ipAllowed, readSession, signSession } from "@/lib/platform-session";
 
 /**
  * Every request: works out which restaurant it is for and passes it on in a header the server trusts.
@@ -95,8 +96,30 @@ export async function middleware(req: NextRequest) {
     data: { user },
   } = await supabase.auth.getUser();
 
-  // Platform portal: not tied to a restaurant; pages and APIs check platform_admins themselves.
-  if (platformArea) return respond(null);
+  // Platform portal: not tied to a restaurant; pages and APIs check platform_admins themselves. On top of the
+  // password it needs its own session cookie (two-step code, time limits) and, optionally, an allowed address.
+  if (platformArea) {
+    if (!ipAllowed(clientIp(req.headers))) return new NextResponse("The platform portal isn't available from this address.", { status: 403, headers: { "content-type": "text/plain; charset=utf-8" } });
+    if (OPEN_PLATFORM_PATHS.includes(path)) return respond(null);
+    const raw = req.cookies.get(SESSION_COOKIE)?.value;
+    const session = user ? await readSession(raw, user.id) : null;
+    if (!session) {
+      if (path.startsWith("/api/")) return respond(null, NextResponse.json({ error: "Your platform session has ended — sign in again" }, { status: 401 }));
+      const url = req.nextUrl.clone();
+      url.pathname = "/platform/login";
+      url.search = raw ? "?expired=1" : "";
+      const res = NextResponse.redirect(url);
+      if (raw) res.cookies.delete(SESSION_COOKIE);
+      return respond(null, res);
+    }
+    const res = respond(null);
+    // still active: move the idle clock on (at most once a minute)
+    if (Date.now() - session.seen > 60000) {
+      const next = { ...session, seen: Date.now() };
+      res.cookies.set(SESSION_COOKIE, await signSession(next), cookieOptions(req.nextUrl.protocol === "https:" || (req.headers.get("x-forwarded-proto") || "").startsWith("https"), next));
+    }
+    return res;
+  }
 
   // Signed in: the staff row says which restaurant they work for (own row is readable under RLS).
   const { data: staff } = user
