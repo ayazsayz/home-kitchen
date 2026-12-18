@@ -33,7 +33,7 @@ const cleanup = () => sql("delete from restaurants where slug = 'kebab'; delete 
   await anon.goto(`${PLATFORM}/platform`);
   check(anon.url() === `${PLATFORM}/platform/login`, "signed-out visitors go to the platform's own sign-in");
   const api = await anon.evaluate(async () => (await fetch("/api/platform/restaurants")).status);
-  check(api === 403, `platform API refuses signed-out visitors (${api})`);
+  check(api === 401, `platform API refuses signed-out visitors (${api})`);
   await anon.goto(`${PLATFORM}/menu`);
   check(anon.url() === `${PLATFORM}/platform/login`, "the platform address shows nothing but the portal");
   const apiOnPlatform = await anon.evaluate(async () => (await fetch("/api/orders", { method: "POST", body: "{}" })).status);

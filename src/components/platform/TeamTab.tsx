@@ -62,7 +62,7 @@ export default function TeamTab({ initial, meId }: { initial: TeamMember[]; meId
       <div className="card overflow-x-auto p-0">
         <table className="w-full text-sm">
           <thead className="text-left text-muted">
-            <tr className="border-b border-line"><th className="p-3 font-medium">Person</th><th className="p-3 font-medium">Role</th><th className="p-3 font-medium">Status</th><th className="p-3 font-medium">Last seen</th><th className="p-3" /></tr>
+            <tr className="border-b border-line"><th className="p-3 font-medium">Person</th><th className="p-3 font-medium">Role</th><th className="p-3 font-medium">Status</th><th className="p-3 font-medium">Two-step</th><th className="p-3 font-medium">Last seen</th><th className="p-3" /></tr>
           </thead>
           <tbody>
             {team.map((m) => (
@@ -74,11 +74,13 @@ export default function TeamTab({ initial, meId }: { initial: TeamMember[]; meId
                   </select>
                 </td>
                 <td className="p-3">{m.active ? "Active" : "Switched off"}</td>
+                <td className="p-3" data-testid="mfa-cell">{m.mfa ? "✅ On" : <span className="text-amber-700">Off</span>}</td>
                 <td className="p-3 text-xs">{ago(m.last_seen_at)}</td>
                 <td className="whitespace-nowrap p-3 text-right">
                   {m.user_id !== meId && (
                     <button className="text-muted underline" onClick={() => patch(m, { active: !m.active })}>{m.active ? "Switch off" : "Switch on"}</button>
                   )}
+                  {m.mfa && m.user_id !== meId && <button className="ms-3 text-muted underline" onClick={() => confirm(`Reset two-step sign-in for ${m.email}? They'll set it up again at their next sign-in.`) && patch(m, { reset_mfa: true }, `Two-step sign-in reset for ${m.email}`)}>Reset two-step</button>}
                   <button className="ms-3 text-brand underline" onClick={() => {
                     const p = newPassword();
                     if (confirm(`Set a new password for ${m.email}?`)) patch(m, { password: p }, `New password for ${m.email}: ${p}`);

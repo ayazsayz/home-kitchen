@@ -389,6 +389,37 @@ Steps:
 - On that login's first portal sign-in, it becomes a super admin. A restaurant staff login can't become one.
 - Remove the setting afterwards, and keep Supabase **public sign-ups off** (Authentication → Providers → Email), so nobody can register that email themselves.
 
+## Platform security (Phase 5 step 5, migration 030)
+
+### The portal's own session
+- A Supabase password session is **not enough** for `/platform` and `/api/platform`. They also need the `hk_platform` cookie.
+- The cookie is HMAC-signed with `PLATFORM_SECRET` (falling back to the service key), is httpOnly, and is tied to the user.
+- It's issued by `POST /api/platform/session` after the password, plus the authenticator code when two-step is on.
+- The middleware checks it on every portal request. Without it, pages go to `/platform/login` and APIs get 401.
+- **It ends after:**
+  - `PLATFORM_SESSION_HOURS` (default 12) since sign-in; or
+  - `PLATFORM_IDLE_MINUTES` (default 60) without activity. Activity moves the idle clock on, at most once a minute.
+- Then the password (and code) are asked again, with an "ended" note on the sign-in page.
+- **Sign out** clears the cookie and the Supabase session.
+- Paths that work before the cookie exists: `/platform/login`, `/api/platform/me`, `/api/platform/session`, `/api/platform/mfa/enroll`, `/api/platform/mfa/confirm`.
+- Code: `src/lib/platform-session.ts` (edge-safe) and `src/lib/platform-mfa.ts`.
+
+### Two-step sign-in (authenticator app)
+- Standard 6-digit, 30-second codes (TOTP), working with Google or Microsoft Authenticator, 1Password and similar apps.
+- Secrets are stored AES-GCM encrypted in `platform_mfa`, which only the server can read. **Changing `PLATFORM_SECRET` makes everyone set two-step up again.**
+- **`PLATFORM_REQUIRE_MFA`** (default **on**): someone without it must set it up at their next sign-in (QR code, then a code).
+  - With `false` it's optional: "🔒 Set up two-step sign-in" in the portal header.
+  - Once someone turns it on, every sign-in needs a code.
+- Each code works once, and the step before or after is accepted for clock drift.
+- Wrong codes are logged ("Sign-in code wrong"), and so are sign-ins.
+- Replacing the app needs a signed-in portal session. A password alone can't do it.
+- Lost phone: a super admin uses **Reset two-step** in the Team tab (not on their own row), and the person sets it up again at their next sign-in. The Team tab shows who has it on.
+
+### Allowed addresses
+- **`PLATFORM_ALLOWED_IPS`** (optional): e.g. `203.0.113.7, 10.0.0.0/8`, as exact IPv4 addresses or ranges.
+- Only these reach the portal, including its sign-in page. Others get 403. Restaurant pages aren't affected.
+- It uses the address the host reports (`x-real-ip` / `x-forwarded-for`, set by Vercel), so it's only reliable behind Vercel or a proxy that sets those headers.
+
 ## Tests
 
 - `tests/e2e/40-tenant-isolation.test.js`: database security between two restaurants.
@@ -443,6 +474,11 @@ Steps:
   - hand-off to the restaurant's own address with a one-time link; a made-up link fails;
   - ending signs out of the restaurant address;
   - the database refuses overlaps.
+- `tests/e2e/170-platform-security.test.js`: starts copies with two-step required plus a 6-second idle limit (3205) and with an address list (3206), then checks:
+  - setting up two-step: QR, wrong code, secret stored encrypted;
+  - password-only sessions refused, codes working once, forged cookies refused;
+  - resetting someone's two-step, idle time-out, allowed addresses.
+- Other tests run with `PLATFORM_REQUIRE_MFA=false`.
 - `tests/e2e/160-platform-team.test.js`:
   - first super admin from `PLATFORM_SUPER_ADMINS`;
   - adding people (new and existing logins, refusing restaurant staff);
@@ -490,6 +526,6 @@ Steps:
 2. Portal on its own address with its own sign-in, and support hand-off (`PLATFORM_HOST`). ✅
 3. Deploy the portal as its own Vercel project (`APP_ROLE=platform` / `restaurants`). ✅
 4. Team tab and roles: super admin, admin, billing, support, viewer (migration 029). ✅
-5. Hardening: two-step sign-in, shorter sessions, optional IP allow-list.
+5. Two-step sign-in, the portal's own time-limited session, and allowed addresses (migration 030). ✅ — Phase 5 complete.
 
 **Later phases:**
