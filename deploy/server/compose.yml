@@ -1,0 +1,45 @@
+# Home Kitchen on a public server (VPS): HTTPS in front, nothing else open to the internet.
+# Used together with ../docker-compose.yml — the `hk` script in this folder does that for you:
+#   deploy/server/hk up -d --build        deploy/server/hk ps        deploy/server/hk logs -f app
+name: home-kitchen
+
+services:
+  # HTTPS (free Let's Encrypt certificates, renewed automatically) for the app and the Supabase API.
+  caddy:
+    container_name: hk-caddy
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+      API_DOMAIN: ${API_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL}
+    volumes:
+      - ./server/Caddyfile:/etc/caddy/Caddyfile:ro # paths are relative to deploy/ (the first compose file)
+      - hk-caddy-data:/data
+      - hk-caddy-config:/config
+    depends_on:
+      app:
+        condition: service_started
+      api-gw:
+        condition: service_started
+
+  # Only reachable from the server itself (Caddy, health checks, an SSH tunnel) — never straight from the internet.
+  # (Docker would otherwise open these ports past the firewall.)
+  app:
+    ports: !override
+      - "127.0.0.1:${APP_PORT:-3000}:3000"
+  api-gw:
+    ports: !override
+      - "127.0.0.1:8000:8000/tcp"
+  supavisor:
+    ports: !override
+      - "127.0.0.1:5432:5432"
+      - "127.0.0.1:6543:6543"
+
+volumes:
+  hk-caddy-data:
+  hk-caddy-config:

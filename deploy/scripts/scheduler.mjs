@@ -1,5 +1,6 @@
 // Daily jobs for Docker / offline installs (Vercel cron does this online):
 //  - SUMMARY_TIME: daily summary (and weekly backup email) via /api/cron/daily-summary — emails only when RESEND_API_KEY is set
+//  - BILLING_TIME: platform billing job via /api/cron/billing (invoices, overdue, pause) — servers running the platform
 //  - BACKUP_TIME:  backup.sh → BACKUP_DIR. A laptop may be off at that time, so a missed backup runs as soon as it's on again.
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -12,6 +13,7 @@ const app = process.env.APP_URL || "http://app:3000";
 const at = (v, d) => (/^\d{1,2}:\d{2}$/.test(v || "") ? v.padStart(5, "0") : d);
 const SUMMARY = at(process.env.SUMMARY_TIME, "07:00");
 const BACKUP = at(process.env.BACKUP_TIME, "07:30");
+const BILLING = at(process.env.BILLING_TIME, "08:00");
 
 const load = () => {
   try {
@@ -45,16 +47,17 @@ function backup() {
   });
 }
 
-async function summary() {
+async function job(name, path) {
   try {
-    const r = await fetch(`${app}/api/cron/daily-summary`, { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } });
-    log("summary:", r.status, (await r.text()).slice(0, 300));
+    const r = await fetch(`${app}${path}`, { headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } });
+    log(`${name}:`, r.status, (await r.text()).slice(0, 300));
     return r.ok;
   } catch (e) {
-    log("summary FAILED:", e.message);
+    log(`${name} FAILED:`, e.message);
     return false;
   }
 }
+const summary = () => job("summary", "/api/cron/daily-summary");
 
 let busy = false;
 async function tick() {
@@ -75,11 +78,16 @@ async function tick() {
       await summary();
       save({ ...load(), summaryDay: day });
     }
+    // billing: once a day at BILLING_TIME (a restaurants-only server answers 404 — harmless). Safe to run late.
+    if (hm >= BILLING && load().billingDay !== day) {
+      await job("billing", "/api/cron/billing");
+      save({ ...load(), billingDay: day });
+    }
   } finally {
     busy = false;
   }
 }
 
-log(`scheduler started (TZ=${process.env.TZ || "UTC"}, summary ${SUMMARY}, backup ${BACKUP})`);
+log(`scheduler started (TZ=${process.env.TZ || "UTC"}, summary ${SUMMARY}, backup ${BACKUP}, billing ${BILLING})`);
 setTimeout(tick, FIRST); // give the app a minute to start
 setInterval(tick, 60000);

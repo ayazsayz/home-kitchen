@@ -1,0 +1,23 @@
+# HTTPS for Home Kitchen on a server. Domains come from deploy/.env (APP_DOMAIN, API_DOMAIN, ACME_EMAIL).
+{
+	email {$ACME_EMAIL}
+}
+
+# The app: customer website, staff screens, platform portal
+{$APP_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy app:3000
+}
+
+# Supabase API for browsers (logins, data, live updates, photos). The database dashboard (Studio) is NOT
+# published — open it through an SSH tunnel (see deploy/server/README.md).
+{$API_DOMAIN} {
+	encode zstd gzip
+	@api path /auth/v1/* /rest/v1/* /storage/v1/* /realtime/v1/* /graphql/v1/*
+	handle @api {
+		reverse_proxy api-gw:8000
+	}
+	handle {
+		respond "Not found" 404
+	}
+}
