@@ -33,5 +33,6 @@ COPY --from=build /app/public ./public
 COPY supabase ./supabase
 COPY deploy/scripts ./deploy/scripts
 EXPOSE 3000
-HEALTHCHECK --interval=15s --timeout=5s --start-period=30s --retries=5 CMD wget -qO- http://127.0.0.1:3000/app-icon/192 >/dev/null || exit 1
-CMD ["node", "server.js"]
+HEALTHCHECK --interval=15s --timeout=5s --start-period=120s --retries=5 CMD wget -qO- http://127.0.0.1:3000/app-icon/192 >/dev/null || exit 1
+# HK_MIGRATE_ON_START=true → update the database before starting (see deploy/scripts/start.sh)
+CMD ["sh", "/app/deploy/scripts/start.sh"]
