@@ -82,3 +82,19 @@ that's a separate step (dump from Supabase Cloud → restore here) — ask befor
 - The browser reaches Supabase at `https://API_DOMAIN` (`HK_PUBLIC_SUPABASE_URL`, built into the app); the app
   server uses `http://kong:8000` inside Docker.
 - The scheduler also runs the platform billing job daily at `BILLING_TIME` (08:00).
+
+## Alternative: Coolify
+If the server runs **Coolify**, don't use `install.sh` (both want ports 80/443). Instead, in one Coolify project:
+1. **Supabase** one-click service, with "Connect to predefined network" on, and the `supabase-envoy` domain set to
+   `https://api.<your domain>:8000`. Set `DISABLE_SIGNUP=true`, `ENABLE_EMAIL_AUTOCONFIRM=true`,
+   `GOTRUE_SITE_URL=https://<app domain>`.
+2. **App**: public repo, branch `uat`, build pack **Dockerfile**, port 3000, domain `https://<app domain>`,
+   "Connect to predefined network" on. Environment (build + runtime):
+   `APP_MODE=docker`, `HK_MIGRATE_ON_START=true`, `NEXT_PUBLIC_SUPABASE_URL=https://api.<domain>`,
+   `NEXT_PUBLIC_SUPABASE_ANON_KEY` (= `SERVICE_SUPABASEANON_KEY`), `NEXT_PUBLIC_AUTH_COOKIE=sb-hk-auth-token`,
+   `SUPABASE_INTERNAL_URL=http://supabase-envoy-<service uuid>:8000`, `SUPABASE_SERVICE_ROLE_KEY` (= `SERVICE_SUPABASESERVICE_KEY`),
+   `POSTGRES_HOST=supabase-db-<service uuid>`, `POSTGRES_PASSWORD` (= `SERVICE_PASSWORD_POSTGRES`), `CRON_SECRET`,
+   `PLATFORM_SECRET`, `TZ`. The image updates the database on every start (`HK_MIGRATE_ON_START`).
+3. **Persistent storage** `/backups` and **scheduled tasks** (times are the server's time zone):
+   `wget -qO- --header="Authorization: Bearer $CRON_SECRET" http://127.0.0.1:3000/api/cron/daily-summary`,
+   the same for `/api/cron/billing`, and `sh /app/deploy/scripts/backup.sh`.
