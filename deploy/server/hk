@@ -1,0 +1,5 @@
+#!/bin/sh
+# docker compose for a server install: the app + Supabase (../docker-compose.yml) + HTTPS (./compose.yml).
+#   deploy/server/hk ps | logs -f app | up -d --build | restart app | exec app sh
+cd "$(dirname "$0")/../.." || exit 1
+exec docker compose --env-file deploy/.env -f deploy/docker-compose.yml -f deploy/server/compose.yml "$@"

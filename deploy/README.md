@@ -1,5 +1,7 @@
 # Install on the client's own PC (Docker / offline)
 
+> **Public server / VPS with HTTPS?** See [`server/README.md`](server/README.md) — one command on a fresh Ubuntu server.
+
 One codebase, three ways to run it — set by `APP_MODE`:
 
 | Mode | Where | Database | Customer website | Internet |
