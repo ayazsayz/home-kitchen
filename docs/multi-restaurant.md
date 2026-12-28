@@ -528,4 +528,8 @@ Steps:
 4. Team tab and roles: super admin, admin, billing, support, viewer (migration 029). ✅
 5. Two-step sign-in, the portal's own time-limited session, and allowed addresses (migration 030). ✅ — Phase 5 complete.
 
+**AI (see `docs/ai.md`):**
+1. Paste-to-order in the POS, the plan feature `ai` and monthly limits (migration 031). ✅
+2. Ask your business (owner questions on their own data).
+
 **Later phases:**
