@@ -187,7 +187,7 @@ export function cleanPlan(b: Record<string, unknown>): Omit<Plan, "id"> | string
   if (!/^[a-z0-9-]{2,30}$/.test(code)) return "Code: 2–30 lowercase letters, numbers or dashes";
   const name = String(b.name ?? "").trim().slice(0, 40);
   if (!name) return "Enter the plan name";
-  const nums = [b.price_monthly, b.price_yearly, b.max_branches, b.max_staff, b.max_orders_month, b.max_menu_items];
+  const nums = [b.price_monthly, b.price_yearly, b.max_branches, b.max_staff, b.max_orders_month, b.max_menu_items, b.max_ai_month];
   if (nums.some((v) => v !== null && v !== "" && v !== undefined && !(Number(v) >= 0))) return "Prices and limits must be 0 or more (empty = unlimited)";
   return {
     code, name,
@@ -195,7 +195,7 @@ export function cleanPlan(b: Record<string, unknown>): Omit<Plan, "id"> | string
     price_yearly: Number(b.price_yearly ?? 0) || 0,
     currency: String(b.currency ?? "PKR").trim().toUpperCase().slice(0, 3) || "PKR",
     max_branches: limit(b.max_branches), max_staff: limit(b.max_staff),
-    max_orders_month: limit(b.max_orders_month), max_menu_items: limit(b.max_menu_items),
+    max_orders_month: limit(b.max_orders_month), max_menu_items: limit(b.max_menu_items), max_ai_month: limit(b.max_ai_month),
     features: Array.isArray(b.features) ? [...new Set(b.features.filter(isFeature))] : [],
     sort: Math.round(Number(b.sort ?? 0)) || 0,
     active: b.active !== false,

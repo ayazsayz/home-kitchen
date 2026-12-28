@@ -11,6 +11,7 @@ export const FEATURES = [
   { key: "foodpanda", label: "foodpanda orders", page: null },
   { key: "excel", label: "Excel export", page: null },
   { key: "offline", label: "Offline orders (no internet)", page: null },
+  { key: "ai", label: "AI assistant (paste-to-order, ask your business)", page: null },
 ] as const;
 export type Feature = (typeof FEATURES)[number]["key"];
 export const isFeature = (k: unknown): k is Feature => FEATURES.some((f) => f.key === k);
@@ -18,6 +19,7 @@ export const isFeature = (k: unknown): k is Feature => FEATURES.some((f) => f.ke
 export type Plan = {
   id: string; code: string; name: string; price_monthly: number; price_yearly: number; currency: string;
   max_branches: number | null; max_staff: number | null; max_orders_month: number | null; max_menu_items: number | null;
+  max_ai_month?: number | null;
   features: string[]; sort: number; active: boolean;
 };
 export type Usage = { branches: number; staff: number; menu_items: number; orders_month: number };

@@ -15,6 +15,7 @@ import { emojiFor } from "@/components/MenuClient";
 import { printOrder } from "@/lib/ticket";
 import { enqueue, isNetworkError, netOnline, nextTempNo, printMode, type QueuedOrder } from "@/lib/offline-orders";
 import { SETTINGS_KEY } from "./OfflineBar";
+import PasteOrder, { type AiOrder } from "./PasteOrder";
 import type { Category, DeliveryZone, MenuItem, Order, PickedOption, Settings } from "@/lib/types";
 
 type Source = "whatsapp" | "phone" | "walkin" | "foodpanda";
@@ -33,7 +34,7 @@ const SOURCES: [Source, string, string][] = [["whatsapp", "💬", "WhatsApp"], [
  * Counter POS: staff enter an order that came in by WhatsApp, phone or at the door — dishes first (picture tiles by
  * category), then customer and delivery in the order panel. It then flows like any web order.
  */
-export default function NewOrder({ settings, categories, items: menuItems, zones, popular = [], allItems }: { settings: Settings; categories: Category[]; items: MenuItem[]; zones: DeliveryZone[]; popular?: string[]; allItems?: MenuItem[] }) {
+export default function NewOrder({ settings, categories, items: menuItems, zones, popular = [], allItems, ai = false }: { settings: Settings; categories: Category[]; items: MenuItem[]; zones: DeliveryZone[]; popular?: string[]; allItems?: MenuItem[]; ai?: boolean }) {
   const db = useMemo(() => supabaseBrowser(), []);
   // deals show only while everything inside them can be made
   const items = useMemo(() => {
@@ -55,6 +56,8 @@ export default function NewOrder({ settings, categories, items: menuItems, zones
   const [err, setErr] = useState("");
   const [done, setDone] = useState<{ id: string; no: number; total: number; name: string; phone: string; type: "delivery" | "pickup"; fpRef?: string; offline?: QueuedOrder } | null>(null);
   const [online, setOnline] = useState(true);
+  const [pasting, setPasting] = useState(false);
+  const [aiQueue, setAiQueue] = useState<MenuItem[]>([]);
 
   // Keep what's needed to take and print orders without internet.
   useEffect(() => {
@@ -136,6 +139,45 @@ export default function NewOrder({ settings, categories, items: menuItems, zones
       }),
     );
   }, [source, items, cur.decimals, lite]);
+  // dishes from a pasted message that still need options chosen: open their pickers one after another
+  useEffect(() => {
+    if (!picking && aiQueue.length) {
+      const [next, ...rest] = aiQueue;
+      setAiQueue(rest);
+      setPicking({ ...next, price: priceOf(next) });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picking, aiQueue]);
+
+  /** Paste-to-order: add what the AI read (already checked against the menu by the server). */
+  function applyAi(o: AiOrder) {
+    const add: Line[] = [];
+    const ask: MenuItem[] = [];
+    const notes: string[] = [];
+    for (const l of o.lines) {
+      const m = items.find((i) => i.id === l.item_id);
+      if (!m) continue;
+      if (l.note) notes.push(`${m.name}: ${l.note}`);
+      if (l.needs_choice) {
+        for (let n = 0; n < l.qty; n++) ask.push(m);
+        continue;
+      }
+      add.push({ key: uid(), id: m.id, name: m.name, qty: l.qty, unit: roundMoney(priceOf(m) + l.extra, cur.decimals ?? 2), choiceIds: l.choice_ids, options: l.options });
+    }
+    if (o.notes) notes.push(o.notes);
+    setLines((cur) => [...cur, ...add]);
+    const c = o.customer;
+    if (c.order_type && !fp) setType(c.order_type);
+    setForm((f) => ({
+      ...f,
+      phone: f.phone || c.phone.replace(/[^\d+]/g, ""),
+      name: f.name || c.name,
+      address: f.address || c.address,
+      notes: [f.notes, ...notes].filter(Boolean).join(" · ").slice(0, 500),
+    }));
+    setAiQueue(ask);
+    setPasting(false);
+  }
   const setQty = (key: string, qty: number) => setLines((cur) => (qty <= 0 ? cur.filter((l) => l.key !== key) : cur.map((l) => (l.key === key ? { ...l, qty } : l))));
 
   async function place(e: React.FormEvent) {
@@ -402,6 +444,11 @@ export default function NewOrder({ settings, categories, items: menuItems, zones
                 ))}
               </div>
             )}
+            {ai && clientHas("ai") && (
+              <button type="button" className="w-full rounded-lg border border-dashed border-brand bg-brand/5 px-3 py-2 text-sm font-semibold text-brand-dark" onClick={() => setPasting(true)} data-testid="paste-open">
+                ✨ Paste a customer&apos;s message — AI fills in the order
+              </button>
+            )}
             <div className="grid grid-cols-4 gap-1.5" role="radiogroup" aria-label="Order came in by">
               {SOURCES.filter(([k]) => k !== "foodpanda" || clientHas("foodpanda")).map(([k, icon, label]) => (
                 <button key={k} type="button" role="radio" aria-checked={source === k}
@@ -499,7 +546,7 @@ export default function NewOrder({ settings, categories, items: menuItems, zones
               {!fp && <input id="no-promo" className="input !py-2 text-sm uppercase" aria-label="Promo code" disabled={!online} placeholder={online ? "Promo" : "Needs internet"} value={online ? form.promo : ""} onChange={(e) => setForm({ ...form, promo: e.target.value })} />}
             </div>
             <div className="space-y-0.5 text-sm">
-              <div className="flex justify-between text-muted"><span>Dishes</span><span>{money(subtotal, cur)}</span></div>
+              <div className="flex justify-between text-muted"><span>Dishes</span><span data-testid="pos-subtotal">{money(subtotal, cur)}</span></div>
               {type === "delivery" && <div className="flex justify-between text-muted"><span>Delivery{zone ? ` · ${zone.name}` : ""}</span><span>{money(fee, cur)}</span></div>}
               <div className="flex justify-between pt-1 text-xl font-extrabold"><span>{fp ? "Total (paid by foodpanda)" : "Total (cash)"}</span><span data-testid="new-order-total">{money(total, cur)}</span></div>
               <p className="text-xs text-muted">{fp ? "foodpanda prices where set on the dish · no delivery fee, promo or loyalty." : "Loyalty rewards and promo codes are applied when you place it."}</p>
@@ -522,6 +569,7 @@ export default function NewOrder({ settings, categories, items: menuItems, zones
         </a>
       )}
 
+      {pasting && <PasteOrder onApply={applyAi} onClose={() => setPasting(false)} />}
       {picking && isDeal(picking) && (
         <DealSheet item={picking} menu={allItems ?? items} currency={cur} basePrice={picking.price} onClose={() => setPicking(null)}
           onAdd={(choiceIds, labels, unit, qty) => {

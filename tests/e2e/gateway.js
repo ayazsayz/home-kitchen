@@ -17,6 +17,7 @@ const session = (id, email) => {
 const send = (res, code, body) => { res.writeHead(code, { "content-type": "application/json", "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" }); res.end(body === undefined ? "" : JSON.stringify(body)); };
 const stripeSessions = new Map();
 const links = new Map();
+const aiCalls = [];
 const server = http.createServer((req, res) => {
   if (req.method === "OPTIONS") return send(res, 204);
   const url = new URL(req.url, "http://x");
@@ -85,6 +86,49 @@ const server = http.createServer((req, res) => {
         return send(res, 200, userObj(id, sql(`select email from auth.users where id = '${q(id)}'`)));
       }
     }
+    // ---- a stand-in Claude API (AI tests): reads the menu from the system prompt and matches dish / option names in
+    // the message with plain text matching — enough to test the plumbing, checks and screens without a real model.
+    if (url.pathname === "/anthropic/v1/messages" && req.method === "POST") {
+      if (req.headers["x-api-key"] !== "sk-ant-test") return send(res, 401, { type: "error", error: { type: "authentication_error", message: "bad key" } });
+      const b = JSON.parse(raw || "{}");
+      aiCalls.push(b);
+      const usage = { input_tokens: Math.round(JSON.stringify(b).length / 4), output_tokens: 120 };
+      const tool = b.tool_choice?.type === "tool" ? b.tool_choice.name : null;
+      const userText = String(typeof b.messages?.[b.messages.length - 1]?.content === "string" ? b.messages[b.messages.length - 1].content : "");
+      if (tool === "fill_order") {
+        const menu = JSON.parse((String(b.system).match(/<menu>\s*([\s\S]*?)\s*<\/menu>/) || [])[1] || "[]");
+        const msg = (userText.match(/"""\n([\s\S]*?)\n"""/) || [])[1] || userText;
+        const low = msg.toLowerCase();
+        const lines = [];
+        const used = new Set();
+        // deals first, so the dishes picked inside a deal aren't read again as separate dishes
+        const order = [...menu].sort((x, y) => (y.deal ? 1 : 0) - (x.deal ? 1 : 0) || y.name.length - x.name.length);
+        for (const m of order) {
+          const n = m.name.toLowerCase();
+          const at = low.indexOf(n);
+          if (at < 0 || [...used].some((u) => u.includes(n))) continue;
+          used.add(n);
+          const before = low.slice(Math.max(0, at - 6), at);
+          const qty = Number((before.match(/(\d+)\s*x?\s*$/) || [])[1] || 1);
+          const after = low.slice(at, at + 80);
+          const choice_ids = (m.options || []).flatMap((g) => g.choices.filter((c) => after.includes(c.name.toLowerCase())).map((c) => c.id));
+          const deal_picks = (m.deal || []).filter((s) => s.slot_id).map((s) => ({ slot_id: s.slot_id, item_ids: s.choose_from.filter((c) => after.includes(c.name.toLowerCase())).map((c) => c.item_id).slice(0, s.pieces) })).filter((p) => p.item_ids.length);
+          for (const p of deal_picks) for (const id of p.item_ids) used.add((menu.find((x) => x.id === id) || {}).name?.toLowerCase() || "");
+          const note = (after.match(/no [a-z]+/) || [])[0];
+          lines.push({ item_id: m.id, qty, choice_ids, ...(deal_picks.length ? { deal_picks } : {}), ...(note ? { note } : {}) });
+        }
+        if (low.includes("inject")) lines.push({ item_id: "not-a-real-dish", qty: 3 }, { item_id: menu[0].id, qty: 1, choice_ids: ["made-up-choice"] });
+        const unmatched = msg.split("\n").filter((l) => /^\s*\d+\s+[a-z]/i.test(l) && !menu.some((m) => l.toLowerCase().includes(m.name.toLowerCase()))).map((l) => l.trim());
+        const phone = (msg.match(/(\+?\d[\d\s-]{9,}\d)/) || [])[1] || "";
+        const name = ((msg.match(/name[:\s]+([A-Za-z ]+)/i) || [])[1] || "").trim();
+        const address = ((msg.match(/(?:address|deliver to)[:\s]+(.+)/i) || [])[1] || "").trim();
+        const order_type = /pick ?up/i.test(msg) ? "pickup" : address ? "delivery" : "";
+        const input = { lines, customer: { name, phone, address, order_type }, notes: /asap/i.test(msg) ? "ASAP please" : "", unmatched };
+        return send(res, 200, { id: "msg_test", type: "message", role: "assistant", model: b.model, stop_reason: "tool_use", usage, content: [{ type: "tool_use", id: "toolu_test", name: "fill_order", input }] });
+      }
+      return send(res, 200, { id: "msg_test", type: "message", role: "assistant", model: b.model, stop_reason: "end_turn", usage, content: [{ type: "text", text: `Stand-in answer to: ${userText.slice(0, 80)}` }] });
+    }
+    if (url.pathname === "/anthropic/_calls") return send(res, 200, aiCalls);
     // ---- a stand-in Stripe Checkout (billing tests): create / read sessions, and a payment page with Pay / Cancel
     if (url.pathname.startsWith("/stripe/")) {
       const parts = url.pathname.split("/"); // ["", "stripe", "v1", "checkout", "sessions", id] or ["", "stripe", "pay", id, action]

@@ -2,17 +2,17 @@
 import { useState } from "react";
 import { FEATURES, type Plan } from "@/lib/plans";
 
-type Draft = Omit<Plan, "id" | "max_branches" | "max_staff" | "max_orders_month" | "max_menu_items" | "price_monthly" | "price_yearly"> & {
+type Draft = Omit<Plan, "id" | "max_branches" | "max_staff" | "max_orders_month" | "max_menu_items" | "max_ai_month" | "price_monthly" | "price_yearly"> & {
   id?: string; price_monthly: string; price_yearly: string;
-  max_branches: string; max_staff: string; max_orders_month: string; max_menu_items: string;
+  max_branches: string; max_staff: string; max_orders_month: string; max_menu_items: string; max_ai_month: string;
 };
 const str = (n: number | null) => (n == null ? "" : String(n));
 const toDraft = (p: Plan): Draft => ({
   ...p, price_monthly: String(p.price_monthly), price_yearly: String(p.price_yearly),
-  max_branches: str(p.max_branches), max_staff: str(p.max_staff), max_orders_month: str(p.max_orders_month), max_menu_items: str(p.max_menu_items),
+  max_branches: str(p.max_branches), max_staff: str(p.max_staff), max_orders_month: str(p.max_orders_month), max_menu_items: str(p.max_menu_items), max_ai_month: str(p.max_ai_month ?? null),
 });
-const NEW: Draft = { code: "", name: "", currency: "PKR", price_monthly: "0", price_yearly: "0", max_branches: "1", max_staff: "5", max_orders_month: "", max_menu_items: "", features: [], sort: 9, active: true };
-const LIMIT_FIELDS: [keyof Draft, string][] = [["max_branches", "Branches"], ["max_staff", "Staff logins"], ["max_orders_month", "Orders / month"], ["max_menu_items", "Menu items"]];
+const NEW: Draft = { code: "", name: "", currency: "PKR", price_monthly: "0", price_yearly: "0", max_branches: "1", max_staff: "5", max_orders_month: "", max_menu_items: "", max_ai_month: "", features: [], sort: 9, active: true };
+const LIMIT_FIELDS: [keyof Draft, string][] = [["max_branches", "Branches"], ["max_staff", "Staff logins"], ["max_orders_month", "Orders / month"], ["max_menu_items", "Menu items"], ["max_ai_month", "AI requests / month"]];
 
 /** Platform portal: the plans restaurants can be on — prices, limits and included screens. */
 export default function PlansEditor({ plans, onChange, canEdit = true }: { plans: Plan[]; onChange: (p: Plan[]) => void; canEdit?: boolean }) {
