@@ -530,6 +530,6 @@ Steps:
 
 **AI (see `docs/ai.md`):**
 1. Paste-to-order in the POS, the plan feature `ai` and monthly limits (migration 031). ✅
-2. Ask your business (owner questions on their own data).
+2. Ask your business: owners' questions answered from their own data through read-only report tools. ✅
 
 **Later phases:**

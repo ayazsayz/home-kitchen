@@ -20,6 +20,7 @@ export const NAV: { href: string; label: string; roles: Role[] }[] = [
   { href: "/admin/stock", label: "Stock", roles: ["owner", "manager"] },
   { href: "/admin/staff", label: "Staff", roles: ["owner"] },
   { href: "/admin/settings", label: "Settings", roles: ["owner"] },
+  { href: "/admin/ask", label: "✨ Ask AI", roles: ["owner", "manager"] },
   { href: "/admin/plan", label: "Plan", roles: ["owner", "manager"] },
 ];
 
