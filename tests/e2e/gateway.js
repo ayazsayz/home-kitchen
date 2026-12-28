@@ -126,6 +126,23 @@ const server = http.createServer((req, res) => {
         const input = { lines, customer: { name, phone, address, order_type }, notes: /asap/i.test(msg) ? "ASAP please" : "", unmatched };
         return send(res, 200, { id: "msg_test", type: "message", role: "assistant", model: b.model, stop_reason: "tool_use", usage, content: [{ type: "tool_use", id: "toolu_test", name: "fill_order", input }] });
       }
+      // "ask your business": first ask for top dishes over the last 30 days, then answer from what the tool returned
+      if ((b.tools || []).some((t) => t.name === "sales_by")) {
+        const lastMsg = b.messages[b.messages.length - 1];
+        const result = Array.isArray(lastMsg.content) ? lastMsg.content.find((c) => c.type === "tool_result") : null;
+        if (!result) {
+          const today = (String(b.system).match(/Today is (\d{4}-\d{2}-\d{2})/) || [])[1];
+          const from = new Date(Date.parse(today) - 29 * 86400000).toISOString().slice(0, 10);
+          return send(res, 200, { id: "msg_test", type: "message", role: "assistant", model: b.model, stop_reason: "tool_use", usage,
+            content: [{ type: "text", text: "Let me check." }, { type: "tool_use", id: "toolu_ask1", name: "sales_by", input: { from, to: today, group_by: "dish", top: 3 } }] });
+        }
+        const data = JSON.parse(result.content);
+        const top = data.rows[0];
+        const text = top
+          ? `**Top seller: ${top.key}** — ${top.qty} sold, revenue ${top.revenue} (${data.range.from} to ${data.range.to}).\n\n- Orders: ${data.total_orders}\n- Revenue: ${data.total_revenue}\n\n| Dish | Sold |\n|---|---|\n${data.rows.map((r) => `| ${r.key} | ${r.qty} |`).join("\n")}`
+          : "No sales in that period yet.";
+        return send(res, 200, { id: "msg_test", type: "message", role: "assistant", model: b.model, stop_reason: "end_turn", usage, content: [{ type: "text", text }] });
+      }
       return send(res, 200, { id: "msg_test", type: "message", role: "assistant", model: b.model, stop_reason: "end_turn", usage, content: [{ type: "text", text: `Stand-in answer to: ${userText.slice(0, 80)}` }] });
     }
     if (url.pathname === "/anthropic/_calls") return send(res, 200, aiCalls);

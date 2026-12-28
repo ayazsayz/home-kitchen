@@ -41,8 +41,35 @@ AI runs through the **Claude API**, on the server only. The key never reaches a 
    - empty customer fields are filled in, and dish notes plus message notes go in the order note.
 6. Nothing is saved until staff place the order as usual.
 
+## Ask your business (owners and managers)
+- **✨ Ask AI** in the staff menu (`/admin/ask`) is for owners, and for managers who see every branch.
+- Questions can be in English, Urdu or Roman Urdu, and follow-up questions keep the conversation (the last 6 turns are sent). Suggested questions get people started.
+- `POST /api/admin/ai/ask` runs `askBusiness()` (`src/lib/ai-ask.ts`) with the smart model. The model answers by calling **read-only report tools** that the server runs on this restaurant's data only (up to 6 rounds):
+
+| Tool | Returns |
+|---|---|
+| `sales_by` | orders and revenue for a range, by day, week, month, weekday, hour, channel, payment, order type, branch, dish or category (cancelled orders left out) |
+| `dish_profit` | quantity, revenue, food cost, profit and margin per dish |
+| `expenses_by` | expenses by category, month or vendor |
+| `stock_status` | quantity, low level, low or not, and value per ingredient |
+| `customers` | customer count, new vs returning, average orders each, top customers (**first names only**) |
+| `reviews` | count, average rating, count per star, recent comments (no names) |
+
+- **The model never sees raw tables, phone numbers, surnames or other restaurants.** Ranges are capped at a year.
+- Answers use simple Markdown (bold, lists, small tables), rendered on the page.
+- **Usage:** one `ai_usage` row (feature `ask`) per question, with the tokens of every round added up. The plan's monthly limit counts questions.
+- Without the `ai` feature, `/admin/ask` opens the Plan page and the menu shows it locked.
+
 ## Tests
 - `tests/e2e/gateway.js` has a stand-in Claude API at `/anthropic/v1/messages`. It reads the menu from the prompt and matches names in plain text. `/anthropic/_calls` lists the requests it received.
+- `tests/e2e/190-ai-ask.test.js` checks:
+  - answers from the restaurant's own orders, through the stand-in's tool round;
+  - tables shown as tables;
+  - follow-up questions carrying the conversation;
+  - the smart model being used;
+  - no phones or surnames sent;
+  - one usage row per question;
+  - signed-out visitors refused, and the plan feature enforced.
 - `tests/e2e/180-ai-paste-order.test.js` checks:
   - dishes, options, deal picks, notes and customer read from a full message;
   - unmatched food listed for staff;

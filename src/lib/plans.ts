@@ -11,7 +11,7 @@ export const FEATURES = [
   { key: "foodpanda", label: "foodpanda orders", page: null },
   { key: "excel", label: "Excel export", page: null },
   { key: "offline", label: "Offline orders (no internet)", page: null },
-  { key: "ai", label: "AI assistant (paste-to-order, ask your business)", page: null },
+  { key: "ai", label: "AI assistant (paste-to-order, ask your business)", page: "/admin/ask" },
 ] as const;
 export type Feature = (typeof FEATURES)[number]["key"];
 export const isFeature = (k: unknown): k is Feature => FEATURES.some((f) => f.key === k);
