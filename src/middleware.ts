@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { canOpen, homeFor, isRole } from "@/lib/roles";
 import { AREA_HEADER, RESTAURANT_HEADER, resolveHost } from "@/lib/tenant-resolve";
-import { featureForPath, hasFeature } from "@/lib/plans";
+import { effectiveFeatures, featureForPath, hasFeature } from "@/lib/plans";
 import { appRole, isPlatformHost, platformHost, platformUrl } from "@/lib/platform-host";
 import { OPEN_PLATFORM_PATHS, SESSION_COOKIE, clientIp, cookieOptions, ipAllowed, readSession, signSession } from "@/lib/platform-session";
 
@@ -123,7 +123,7 @@ export async function middleware(req: NextRequest) {
 
   // Signed in: the staff row says which restaurant they work for (own row is readable under RLS).
   const { data: staff } = user
-    ? await supabase.from("staff").select("role, active, restaurant_id, support_until, restaurants(status, plans(features))").eq("user_id", user.id).maybeSingle()
+    ? await supabase.from("staff").select("role, active, restaurant_id, support_until, restaurants(status, ai_access, plans(features))").eq("user_id", user.id).maybeSingle()
     : { data: null };
   const expired = !!staff?.support_until && Date.parse(staff.support_until as string) <= Date.now(); // support login ran out
   const role = staff?.active && !expired && isRole(staff.role) ? staff.role : null;
@@ -159,9 +159,10 @@ export async function middleware(req: NextRequest) {
     return respond(rid, NextResponse.redirect(url));
   }
   // pages the restaurant's plan doesn't include → the Plan page
-  const plan = (staff as unknown as { restaurants?: { plans?: { features?: string[] } | null } | null }).restaurants?.plans;
+  const rest = (staff as unknown as { restaurants?: { ai_access?: string; plans?: { features?: string[] } | null } | null }).restaurants;
+  const feats = effectiveFeatures(rest?.plans?.features ?? null, rest?.ai_access);
   const need = featureForPath(path);
-  if (need && plan && !hasFeature(plan.features, need)) {
+  if (need && feats && !hasFeature(feats, need)) {
     const url = req.nextUrl.clone();
     url.pathname = "/admin/plan";
     url.search = `?need=${need}`;

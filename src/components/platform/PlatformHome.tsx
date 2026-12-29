@@ -49,9 +49,9 @@ function Use({ used, max }: { used: number; max: number | null }) {
 type Tab = "restaurants" | "usage" | "billing" | "announcements" | "plans" | "audit" | "team";
 const ALL_TABS: [Tab, string][] = [["restaurants", "Restaurants"], ["usage", "Usage"], ["billing", "Billing"], ["announcements", "Announcements"], ["plans", "Plans"], ["audit", "Audit log"]];
 type Support = { restaurantId: string; until: string } | null;
-export default function PlatformHome({ email, rows: initial, domain, countries, plans: initialPlans, audit, support, expired = false, usage, announcements, invoices, billingCard = false, role, can, team, meId, mfaOn = false }: {
+export default function PlatformHome({ email, rows: initial, domain, countries, plans: initialPlans, audit, support, expired = false, usage, announcements, invoices, billingCard = false, role, can, team, meId, mfaOn = false, aiReady = false }: {
   email: string; rows: RestaurantRow[]; domain: string; countries: { code: string; label: string }[]; plans: Plan[]; audit: AuditRow[]; support: Support; expired?: boolean; usage: PlatformUsage; announcements: AnnouncementRow[]; invoices: InvoiceRow[]; billingCard?: boolean;
-  role: PlatformRole; can: Record<PlatformPerm, boolean>; team: TeamMember[]; meId: string; mfaOn?: boolean;
+  role: PlatformRole; can: Record<PlatformPerm, boolean>; team: TeamMember[]; meId: string; mfaOn?: boolean; aiReady?: boolean;
 }) {
   const [mfaOpen, setMfaOpen] = useState(false);
   const TABS = can.team ? [...ALL_TABS, ["team", "Team"] as [Tab, string]] : ALL_TABS;
@@ -127,6 +127,7 @@ export default function PlatformHome({ email, rows: initial, domain, countries, 
         </div>
       </header>
 
+      {!aiReady && <p className="rounded-lg bg-paper px-3 py-2 text-xs text-muted" data-testid="ai-not-ready">AI features are off for every restaurant until <code>ANTHROPIC_API_KEY</code> is set on the server.</p>}
       {mfaOpen && <div className="card max-w-md p-4"><MfaSetup onDone={() => window.location.reload()} onCancel={() => setMfaOpen(false)} /></div>}
       <nav className="flex gap-2" aria-label="Portal sections">
         {TABS.map(([t, label]) => (
@@ -278,6 +279,16 @@ Password: ${created.ownerPassword}`}</pre>
                     <input type="date" aria-label={`Paid until of ${r.name}`} disabled={!can.restaurants} className="rounded border border-line px-1" value={day(r.paid_until)}
                       onChange={(e) => patch(r.id, { paid_until: e.target.value || null })} />
                   </label>
+                  <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted" data-testid="ai-cell">
+                    <span>AI</span>
+                    <select aria-label={`AI for ${r.name}`} disabled={!can.restaurants} className="rounded border border-line px-1" value={r.ai_access}
+                      onChange={(e) => patch(r.id, { ai_access: e.target.value as RestaurantRow["ai_access"] })}>
+                      <option value="plan">as plan</option><option value="on">on</option><option value="off">off</option>
+                    </select>
+                    <span title="AI requests this month">{r.ai_month}/{r.ai_limit ?? plans.find((p) => p.id === r.plan_id)?.max_ai_month ?? "∞"}</span>
+                    <input type="number" min={0} aria-label={`AI limit for ${r.name}`} disabled={!can.restaurants} placeholder="plan limit" className="w-20 rounded border border-line px-1"
+                      defaultValue={r.ai_limit ?? ""} onBlur={(e) => { const v = e.target.value; if (v !== String(r.ai_limit ?? "")) patch(r.id, { ai_limit: v === "" ? null : Number(v) }); }} />
+                  </div>
                   {r.status === "trial" && (
                     <label className="mt-1 flex items-center gap-1 text-xs text-muted">Trial ends
                       <input type="date" aria-label={`Trial end of ${r.name}`} disabled={!can.restaurants} className="rounded border border-line px-1" value={day(r.trial_ends_at)}

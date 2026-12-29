@@ -22,8 +22,8 @@ function BranchSwitcher({ branches, branch, canSeeAll }: { branches: BranchOpt[]
   );
 }
 
-export default function AdminNav({ role, name, branches = [], branch = null, canSeeAll = false, features = null }: { role: Role; name: string; branches?: BranchOpt[]; branch?: string | null; canSeeAll?: boolean; features?: string[] | null }) {
-  const links = NAV.filter((n) => n.roles.includes(role));
+export default function AdminNav({ role, name, branches = [], branch = null, canSeeAll = false, features = null, ai = true }: { role: Role; name: string; branches?: BranchOpt[]; branch?: string | null; canSeeAll?: boolean; features?: string[] | null; ai?: boolean }) {
+  const links = NAV.filter((n) => n.roles.includes(role) && (ai || n.href !== "/admin/ask")); // Ask AI only once the platform has AI set up
   const path = usePathname();
   async function logout() {
     await supabaseBrowser().auth.signOut();

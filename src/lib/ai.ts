@@ -56,15 +56,17 @@ export const replyText = (reply: AiReply) => reply.content.filter((b) => b.type 
 export async function aiBlocked(rid: string): Promise<string | null> {
   if (!aiConfigured()) return "AI isn't set up on this platform yet.";
   const db = supabaseAdmin();
-  const { data: r } = await db.from("restaurants").select("plans(features, max_ai_month)").eq("id", rid).maybeSingle();
+  const { data: r } = await db.from("restaurants").select("ai_access, ai_limit, plans(features, max_ai_month)").eq("id", rid).maybeSingle();
   const plan = r?.plans as unknown as { features: string[]; max_ai_month: number | null } | null;
-  if (plan && !plan.features.includes("ai")) return "AI isn't in your plan. See the Plan page to upgrade.";
-  if (plan?.max_ai_month != null) {
+  if (r?.ai_access === "off") return "AI is switched off for this restaurant. Ask your provider to switch it on.";
+  if (r?.ai_access !== "on" && plan && !plan.features.includes("ai")) return "AI isn't in your plan. See the Plan page to upgrade.";
+  const max = r?.ai_limit ?? plan?.max_ai_month ?? null; // the platform's limit for this restaurant, else the plan's
+  if (max != null) {
     const from = new Date();
     from.setUTCDate(1);
     from.setUTCHours(0, 0, 0, 0);
     const { count } = await db.from("ai_usage").select("id", { count: "exact", head: true }).eq("restaurant_id", rid).gte("created_at", from.toISOString());
-    if ((count ?? 0) >= plan.max_ai_month) return `This month's AI limit for your plan (${plan.max_ai_month} requests) has been reached.`;
+    if ((count ?? 0) >= max) return `This month's AI limit (${max} requests) has been reached.`;
   }
   return null;
 }
