@@ -1,6 +1,6 @@
 import "server-only";
 import { supabaseAdmin, supabaseServer } from "./supabase-server";
-import { isFeature, type Plan, type Usage } from "./plans";
+import { isFeature, type AiAccess, type Plan, type Usage } from "./plans";
 import { isPlatformRole, roleCan, type PlatformPerm, type PlatformRole } from "./platform-roles";
 
 /** Platform portal (you, running the whole system) — not tied to any one restaurant. */
@@ -137,6 +137,7 @@ export type RestaurantRow = {
   id: string; slug: string; name: string; status: Status; is_default: boolean; created_at: string;
   owner: string; staff: number; orders30: number; sales30: number; lastOrder: string | null; currency: string; url: string;
   plan_id: string | null; trial_ends_at: string | null; billing_cycle: string; paid_until: string | null; usage: Usage | null;
+  ai_access: AiAccess; ai_limit: number | null; ai_month: number;
 };
 
 /** All restaurants with a few numbers for the portal list. */
@@ -144,12 +145,16 @@ export async function listRestaurants(): Promise<RestaurantRow[]> {
   const db = supabaseAdmin();
   const since = new Date(Date.now() - 30 * 86400000).toISOString();
   const [{ data: rs }, { data: staff }, { data: orders }, { data: settings }] = await Promise.all([
-    db.from("restaurants").select("id, slug, name, status, is_default, created_at, plan_id, trial_ends_at, billing_cycle, paid_until").order("created_at"),
+    db.from("restaurants").select("id, slug, name, status, is_default, created_at, plan_id, trial_ends_at, billing_cycle, paid_until, ai_access, ai_limit").order("created_at"),
     db.from("staff").select("restaurant_id, role, email, active").is("support_until", null),
     db.from("orders").select("restaurant_id, total, created_at, status").gte("created_at", since).neq("status", "rejected").limit(100000),
     db.from("settings").select("restaurant_id, currency"),
   ]);
   const usage = await Promise.all((rs ?? []).map((r) => db.rpc("plan_usage", { rid: r.id }).then((x) => (x.data ?? null) as Usage | null)));
+  const monthStart = new Date();
+  monthStart.setUTCDate(1);
+  monthStart.setUTCHours(0, 0, 0, 0);
+  const aiMonth = await Promise.all((rs ?? []).map((r) => db.from("ai_usage").select("id", { count: "exact", head: true }).eq("restaurant_id", r.id).gte("created_at", monthStart.toISOString()).then((x) => x.count ?? 0)));
   return (rs ?? []).map((r, i) => {
     const mine = (orders ?? []).filter((o) => o.restaurant_id === r.id);
     const team = (staff ?? []).filter((s) => s.restaurant_id === r.id && s.active);
@@ -163,6 +168,7 @@ export async function listRestaurants(): Promise<RestaurantRow[]> {
       currency: (settings ?? []).find((x) => x.restaurant_id === r.id)?.currency ?? "",
       url: restaurantUrl(r.slug, r.is_default),
       usage: usage[i],
+      ai_month: aiMonth[i],
     } as RestaurantRow;
   });
 }

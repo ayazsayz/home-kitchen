@@ -1,3 +1,4 @@
+import { isAiAccess } from "@/lib/plans";
 import { audit } from "@/lib/support";
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabase-server";
@@ -36,12 +37,21 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (d && isNaN(d.getTime())) return bad("Paid until: not a date");
     patch.paid_until = d ? d.toISOString() : null;
   }
+  if (b.ai_access !== undefined) {
+    if (!isAiAccess(b.ai_access)) return bad("AI: plan, on or off");
+    patch.ai_access = b.ai_access;
+  }
+  if (b.ai_limit !== undefined) {
+    const n = b.ai_limit === null || b.ai_limit === "" ? null : Math.round(Number(b.ai_limit));
+    if (n !== null && !(n >= 0)) return bad("AI limit: 0 or more (empty = the plan's)");
+    patch.ai_limit = n;
+  }
   if (b.billing_cycle !== undefined) {
     if (!["monthly", "yearly"].includes(b.billing_cycle)) return bad("Billing: monthly or yearly");
     patch.billing_cycle = b.billing_cycle;
   }
   if (!Object.keys(patch).length) return bad("Nothing to change");
-  const { data: before } = await supabaseAdmin().from("restaurants").select("name, status, plan_id, trial_ends_at, billing_cycle, paid_until").eq("id", id).maybeSingle();
+  const { data: before } = await supabaseAdmin().from("restaurants").select("name, status, plan_id, trial_ends_at, billing_cycle, paid_until, ai_access, ai_limit").eq("id", id).maybeSingle();
   if (!before) return bad("Restaurant not found", 404);
   const { data, error } = await supabaseAdmin().from("restaurants").update(patch).eq("id", id).select("id").maybeSingle();
   if (error || !data) return bad("Restaurant not found", 404);

@@ -12,6 +12,7 @@ import SupportBar from "@/components/admin/SupportBar";
 import AnnouncementBar from "@/components/admin/AnnouncementBar";
 import { announcementsFor } from "@/lib/announcements";
 import { overdueFor } from "@/lib/billing";
+import { aiConfigured } from "@/lib/ai";
 
 export const metadata: Metadata = {
   title: "Kitchen",
@@ -41,7 +42,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
       <RestaurantMark rid={me?.restaurantId ?? ""} branch={sb?.branch?.id ?? null} features={planFeats} />
       <OfflineBar role={me?.role ?? "cook"} local={features().localServer} />
       <AdminNav role={me?.role ?? "cook"} name={me?.name ?? ""}
-        branches={(sb?.allowed ?? []).map((b) => ({ id: b.id, name: b.name }))} branch={sb?.branch?.id ?? null} canSeeAll={sb?.canSeeAll ?? false} features={planFeats} />
+        branches={(sb?.allowed ?? []).map((b) => ({ id: b.id, name: b.name }))} branch={sb?.branch?.id ?? null} canSeeAll={sb?.canSeeAll ?? false} features={planFeats} ai={aiConfigured()} />
       {me?.support && <SupportBar until={me.support.until} />}
       {overdue && (
         <div className="no-print bg-red-600 px-4 py-2 text-center text-sm text-white" data-testid="overdue-bar">

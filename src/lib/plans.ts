@@ -53,3 +53,14 @@ export function planLimitMessage(err: string | null | undefined): string | null 
   const m = /PLAN_LIMIT:([a-z_]+):(\d+)/.exec(err ?? "");
   return m ? (LIMIT_TEXT[m[1]]?.(m[2]) ?? "Your plan's limit has been reached.") : null;
 }
+
+export type AiAccess = "plan" | "on" | "off";
+export const isAiAccess = (v: unknown): v is AiAccess => v === "plan" || v === "on" || v === "off";
+
+/** The restaurant's features after the platform's AI setting (restaurants.ai_access): "on" adds AI, "off" removes it. */
+export function effectiveFeatures(features: string[] | null | undefined, aiAccess?: string | null): string[] | null {
+  const f = features ?? null;
+  if (aiAccess === "on") return f && !f.includes("ai") ? [...f, "ai"] : f;
+  if (aiAccess === "off") return (f ?? FEATURES.map((x) => x.key as string)).filter((k) => k !== "ai");
+  return f;
+}

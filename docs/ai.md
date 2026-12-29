@@ -15,6 +15,17 @@ AI runs through the **Claude API**, on the server only. The key never reaches a 
 - `plans.max_ai_month` limits AI requests per restaurant per calendar month (empty = unlimited; Business: 1000). It's edited in the portal as "AI requests / month".
 - Without the feature, or over the limit, the API answers 403 with a clear message.
 
+**Per restaurant, from the platform (migration 032):** Portal → Restaurants → the **AI** line under each restaurant's plan.
+- **as plan / on / off** (`restaurants.ai_access`):
+  - **on** gives AI even when the plan doesn't include it, e.g. a trial or a promotion;
+  - **off** removes it even when the plan includes it.
+- A **monthly limit** just for that restaurant (`restaurants.ai_limit`; empty = the plan's limit).
+- The cell shows **requests this month / limit**. Changes are in the audit log.
+- `effectiveFeatures()` applies the setting to the middleware lock, the staff menu and the POS button, and `aiBlocked()` applies it to the APIs.
+- **When the server has no `ANTHROPIC_API_KEY`:**
+  - **Ask AI** is hidden from the staff menu and the POS button stays hidden;
+  - the portal shows a note that AI is off for every restaurant until it's set.
+
 **Usage:** every request is a row in `ai_usage` (restaurant, user, feature, model, tokens, ok). Only the server can read or write it.
 
 **Code:** `src/lib/ai.ts`:
@@ -62,6 +73,10 @@ AI runs through the **Claude API**, on the server only. The key never reaches a 
 
 ## Tests
 - `tests/e2e/gateway.js` has a stand-in Claude API at `/anthropic/v1/messages`. It reads the menu from the prompt and matches names in plain text. `/anthropic/_calls` lists the requests it received.
+- `tests/e2e/200-ai-access.test.js` checks the platform's per-restaurant AI setting:
+  - off despite the plan (refused, menu locked, logged);
+  - on despite the plan (works, unlocked);
+  - the restaurant's own limit, the requests/limit display, and going back to "as plan".
 - `tests/e2e/190-ai-ask.test.js` checks:
   - answers from the restaurant's own orders, through the stand-in's tool round;
   - tables shown as tables;
